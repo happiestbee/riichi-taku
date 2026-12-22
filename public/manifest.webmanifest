@@ -1,0 +1,18 @@
+{
+  "name": "Riichi Taku — Mahjong Companion",
+  "short_name": "Riichi Taku",
+  "description": "Physical-tile Riichi Mahjong scorekeeper, Yaku/Fu analyzer, and Personal Hand Tracker.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0b211a",
+  "theme_color": "#0d261e",
+  "orientation": "any",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

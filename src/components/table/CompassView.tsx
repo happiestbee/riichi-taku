@@ -1,0 +1,283 @@
+import React, { useEffect, useState } from 'react';
+import { Award, Scale, ShieldAlert, Sparkles } from 'lucide-react';
+import {
+  formatRoundLabel,
+  getPlayerSeatWind,
+  isAllLast,
+  type GameState,
+} from '../../engine/gameState';
+import { doraTileFromIndicator, WIND_KANJI, WIND_LABEL } from '../../engine/tiles';
+import { MahjongTile } from '../tiles/MahjongTile';
+import { HonbaStickIcon, RiichiStickIcon } from '../tiles/TenbouStick';
+
+interface CompassViewProps {
+  game: GameState;
+  onToggleRiichi: (playerIndex: number) => void;
+  onOpenWin: (preselectedWinner?: number) => void;
+  onOpenDraw: () => void;
+  onOpenSpecial: () => void;
+  onOpenDora: () => void;
+}
+
+export const CompassView: React.FC<CompassViewProps> = ({
+  game,
+  onToggleRiichi,
+  onOpenWin,
+  onOpenDraw,
+  onOpenSpecial,
+  onOpenDora,
+}) => {
+  const [deltaAnchor, setDeltaAnchor] = useState<number | null>(null);
+
+  useEffect(() => {
+    if (deltaAnchor === null) return;
+    const timer = window.setTimeout(() => setDeltaAnchor(null), 5000);
+    return () => window.clearTimeout(timer);
+  }, [deltaAnchor]);
+
+  const roundLabel = formatRoundLabel(game.roundWind, game.roundNumber);
+  const allLast = isAllLast(game);
+
+  const renderSeatCard = (playerIndex: number, compact = false) => {
+    const player = game.players[playerIndex];
+    const seatWind = getPlayerSeatWind(game, playerIndex);
+    const isDealer = playerIndex === game.dealerIndex;
+    const isAnchor = deltaAnchor === playerIndex;
+    const delta =
+      deltaAnchor !== null && deltaAnchor !== playerIndex
+        ? player.score - game.players[deltaAnchor].score
+        : null;
+
+    return (
+      <div
+        className={`relative flex flex-col items-center rounded-2xl border transition-all select-none ${
+          player.isRiichi
+            ? 'border-[#e05257] bg-[#2a1216]/90 riichi-glow'
+            : isDealer
+              ? 'border-[#d4a84b]/75 bg-[#173a2c]/95 shadow-[0_0_24px_rgba(212,168,75,0.16)]'
+              : 'border-white/15 bg-[#0d271e]/90'
+        } ${
+          compact
+            ? 'w-[228px] px-2.5 py-1.5 sm:w-[272px] sm:px-3.5 sm:py-2.5'
+            : 'w-full max-w-[300px] sm:max-w-[320px] px-3 py-2 sm:px-3.5 sm:py-2.5'
+        }`}
+      >
+        {/* Active Riichi Stick along the inner table edge */}
+        {player.isRiichi && (
+          <div className="mb-1 flex items-center gap-1.5">
+            <RiichiStickIcon className="w-14 sm:w-16 h-2.5 sm:h-3" />
+            <span className="text-[9px] sm:text-[10px] font-extrabold uppercase tracking-widest text-rose-300">
+              Riichi
+            </span>
+          </div>
+        )}
+
+        <div className="flex w-full items-center justify-between gap-1.5 sm:gap-2">
+          {/* Wind + Name */}
+          <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
+            <div
+              className={`relative flex shrink-0 items-center justify-center rounded-xl font-jp font-extrabold shadow-inner ${
+                compact ? 'h-8 w-8 text-base sm:h-9 sm:w-9 sm:text-lg' : 'h-8 w-8 sm:h-9 sm:w-9 text-base sm:text-lg'
+              } ${
+                isDealer
+                  ? 'bg-gradient-to-br from-[#e2b95b] to-[#b58328] text-[#0c1d16]'
+                  : 'bg-white/10 text-[#f3e8c8] border border-white/15'
+              }`}
+              title={`${WIND_LABEL[seatWind]}${isDealer ? ' (Dealer)' : ''}`}
+            >
+              {WIND_KANJI[seatWind]}
+            </div>
+            <div className="min-w-0">
+              <div className="truncate text-xs sm:text-sm font-bold text-[#f7f3e8] leading-tight">
+                {player.name}
+              </div>
+              <div className="flex items-center gap-1 text-[9px] sm:text-[10px] text-emerald-200/65 leading-tight mt-0.5">
+                {isDealer ? (
+                  <span className="rounded bg-[#d64045] px-1 py-px text-[8px] font-extrabold uppercase tracking-wider text-white">
+                    Oya
+                  </span>
+                ) : null}
+                <span>{WIND_LABEL[seatWind]}</span>
+              </div>
+            </div>
+          </div>
+
+          {/* Score (tap for differentials) */}
+          <button
+            type="button"
+            onClick={() => setDeltaAnchor(isAnchor ? null : playerIndex)}
+            className={`shrink-0 rounded-xl px-1.5 sm:px-2.5 py-0.5 sm:py-1 text-right transition-colors ${
+              isAnchor ? 'bg-[#d4a84b]/25 ring-1 ring-[#d4a84b]' : 'hover:bg-white/5'
+            }`}
+            title="Tap to compare score differences"
+          >
+            <div
+              className={`font-mono font-black tracking-tight leading-tight ${
+                compact ? 'text-lg sm:text-2xl' : 'text-xl sm:text-2xl'
+              } ${player.score < 0 ? 'text-rose-400' : 'text-[#fffaf0]'}`}
+            >
+              {delta !== null
+                ? `${delta >= 0 ? '+' : ''}${delta.toLocaleString()}`
+                : player.score.toLocaleString()}
+            </div>
+            <div
+              className={`text-[8px] sm:text-[9px] uppercase tracking-wider text-emerald-200/50 ${
+                compact && delta === null && !isAnchor ? 'hidden sm:block' : ''
+              }`}
+            >
+              {isAnchor ? 'Comparing' : delta !== null ? `vs ${game.players[deltaAnchor!].name}` : 'Tap for diff'}
+            </div>
+          </button>
+        </div>
+
+        {/* Bottom quick actions on seat */}
+        <div className="mt-1.5 sm:mt-2 flex w-full items-center gap-1.5 sm:gap-2">
+          <button
+            type="button"
+            onClick={() => onToggleRiichi(playerIndex)}
+            disabled={game.isFinished}
+            className={`flex-1 rounded-lg sm:rounded-xl px-2 py-1 sm:px-2.5 sm:py-1.5 text-[11px] sm:text-xs font-bold transition-all ${
+              player.isRiichi
+                ? 'bg-[#d64045] text-white hover:bg-[#e2555a]'
+                : 'border border-white/15 bg-white/5 text-[#f5f1e6] hover:border-[#d64045]/70 hover:bg-[#d64045]/20'
+            } disabled:opacity-40`}
+          >
+            {player.isRiichi ? 'Cancel 立直' : '立直 Riichi'}
+          </button>
+          <button
+            type="button"
+            onClick={() => onOpenWin(playerIndex)}
+            disabled={game.isFinished}
+            className="rounded-lg sm:rounded-xl border border-[#d4a84b]/35 bg-[#d4a84b]/15 px-2.5 py-1 sm:px-3 sm:py-1.5 text-[11px] sm:text-xs font-bold text-[#f3c969] hover:bg-[#d4a84b]/25 disabled:opacity-40"
+          >
+            Win
+          </button>
+        </div>
+      </div>
+    );
+  };
+
+  return (
+    <div className="felt-surface relative flex h-full min-h-[560px] sm:min-h-[600px] w-full flex-col justify-between overflow-hidden rounded-3xl border border-[#d4a84b]/25 p-2 sm:p-4 shadow-2xl">
+      {/* Decorative subtle table rail corners */}
+      <div className="pointer-events-none absolute inset-2.5 sm:inset-3 rounded-2xl border border-[#d4a84b]/12" />
+
+      {/* 3-Row Compass Layout */}
+      <div className="relative z-10 grid h-full flex-1 grid-cols-[88px_1fr_88px] sm:grid-cols-[minmax(124px,19%)_1fr_minmax(124px,19%)] grid-rows-[auto_1fr_auto] items-center gap-1.5 sm:gap-2">
+        {/* TOP SEAT — Player 2 (Toimen, rotated 180°) */}
+        <div className="col-span-3 flex justify-center">
+          <div className="rotate-180">{renderSeatCard(2)}</div>
+        </div>
+
+        {/* LEFT SEAT — Player 3 (Kamicha, rotated +90°) */}
+        <div className="flex h-full items-center justify-center overflow-visible">
+          <div className="rotate-90">{renderSeatCard(3, true)}</div>
+        </div>
+
+        {/* CENTER HUB */}
+        <div className="flex flex-col items-center justify-center px-0.5 sm:px-1">
+          <div className="w-full max-w-[300px] rounded-2xl sm:rounded-3xl border border-[#d4a84b]/45 bg-[#081b14]/92 p-2.5 sm:p-4 text-center shadow-[0_12px_40px_rgba(0,0,0,0.55)] backdrop-blur-md">
+            {/* Round Wind & Number */}
+            <div className="flex flex-wrap items-center justify-center gap-1.5">
+              <span className="font-jp text-xl sm:text-3xl font-extrabold tracking-wide text-[#f3c969]">
+                {roundLabel.kanji}
+              </span>
+              {allLast && !game.isFinished && (
+                <span className="rounded-full bg-rose-500/20 border border-rose-400/50 px-1.5 py-0.5 text-[9px] sm:text-[10px] font-extrabold uppercase tracking-wider text-rose-200">
+                  All Last
+                </span>
+              )}
+            </div>
+            <div className="text-[10px] sm:text-xs font-semibold uppercase tracking-wider sm:tracking-widest text-emerald-200/70">
+              {roundLabel.english} • {game.rules.gameLength === 'hanchan' ? 'Hanchan' : 'East'}
+            </div>
+
+            {/* Honba & Riichi Sticks */}
+            <div className="mt-2 sm:mt-3 grid grid-cols-2 gap-1.5 sm:gap-2 rounded-xl sm:rounded-2xl border border-white/10 bg-white/[0.04] p-1.5 sm:p-2">
+              <div className="flex flex-col items-center gap-0.5 sm:gap-1">
+                <HonbaStickIcon className="w-10 sm:w-12 h-2.5 sm:h-3" />
+                <div className="text-[11px] sm:text-xs font-bold text-[#f5f1e6]">
+                  {game.honba} <span className="text-[9px] sm:text-[10px] font-normal text-emerald-200/65">Honba</span>
+                </div>
+                <div className="text-[9px] sm:text-[10px] text-emerald-200/50">+{game.honba * 300}</div>
+              </div>
+              <div className="flex flex-col items-center gap-0.5 sm:gap-1 border-l border-white/10">
+                <RiichiStickIcon className="w-10 sm:w-12 h-2.5 sm:h-3" />
+                <div className="text-[11px] sm:text-xs font-bold text-[#f5f1e6]">
+                  {game.riichiSticks} <span className="text-[9px] sm:text-[10px] font-normal text-emerald-200/65">Riichi</span>
+                </div>
+                <div className="text-[9px] sm:text-[10px] text-rose-300/80">
+                  {(game.riichiSticks * 1000).toLocaleString()}
+                </div>
+              </div>
+            </div>
+
+            {/* Live Dora Indicator strip */}
+            <button
+              type="button"
+              onClick={onOpenDora}
+              className="mt-2 sm:mt-2.5 flex w-full items-center justify-between rounded-xl border border-white/10 bg-[#0d271e]/80 px-2 sm:px-2.5 py-1.5 hover:border-[#d4a84b]/50 transition-colors"
+            >
+              <span className="flex items-center gap-1 text-[10px] sm:text-[11px] font-semibold text-[#e6c473]">
+                <Sparkles className="h-3 w-3 sm:h-3.5 sm:w-3.5" />
+                Dora
+              </span>
+              {game.doraIndicators.length === 0 ? (
+                <span className="text-[10px] sm:text-[11px] text-emerald-200/50">Tap to set</span>
+              ) : (
+                <div className="flex items-center gap-1">
+                  {game.doraIndicators.map((ind, i) => (
+                    <MahjongTile key={`${ind}-${i}`} tile={doraTileFromIndicator(ind)} size="xs" />
+                  ))}
+                </div>
+              )}
+            </button>
+
+            {/* Primary Round Actions */}
+            <div className="mt-2 sm:mt-3 grid grid-cols-2 gap-1.5 sm:gap-2">
+              <button
+                type="button"
+                onClick={() => onOpenWin()}
+                disabled={game.isFinished}
+                className="flex items-center justify-center gap-1 rounded-xl bg-gradient-to-b from-[#e4bc5d] to-[#c49231] px-2 py-1.5 sm:px-3 sm:py-2 text-xs sm:text-sm font-extrabold text-[#0b1f18] shadow-md hover:brightness-110 disabled:opacity-40 whitespace-nowrap"
+              >
+                <Award className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
+                Win
+              </button>
+              <button
+                type="button"
+                onClick={onOpenDraw}
+                disabled={game.isFinished}
+                className="flex items-center justify-center gap-1 rounded-xl border border-emerald-400/35 bg-emerald-500/15 px-2 py-1.5 sm:px-3 sm:py-2 text-xs sm:text-sm font-bold text-emerald-100 hover:bg-emerald-500/25 disabled:opacity-40 whitespace-nowrap"
+              >
+                <Scale className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
+                Draw
+              </button>
+            </div>
+
+            <button
+              type="button"
+              onClick={onOpenSpecial}
+              disabled={game.isFinished}
+              className="mt-1.5 sm:mt-2 flex w-full items-center justify-center gap-1 rounded-xl border border-white/10 bg-white/5 px-2 py-1.5 text-[10px] sm:text-[11px] font-semibold text-emerald-100/75 hover:bg-white/10 disabled:opacity-40 whitespace-nowrap"
+            >
+              <ShieldAlert className="h-3 w-3 sm:h-3.5 sm:w-3.5 shrink-0 text-amber-300" />
+              <span className="sm:hidden">Chombo / More</span>
+              <span className="hidden sm:inline">Chombo / Abortive / Adjust</span>
+            </button>
+          </div>
+        </div>
+
+        {/* RIGHT SEAT — Player 1 (Shimocha, rotated -90°) */}
+        <div className="flex h-full items-center justify-center overflow-visible">
+          <div className="-rotate-90">{renderSeatCard(1, true)}</div>
+        </div>
+
+        {/* BOTTOM SEAT — Player 0 (Jicha, rotated 0°) */}
+        <div className="col-span-3 flex justify-center">
+          <div>{renderSeatCard(0)}</div>
+        </div>
+      </div>
+    </div>
+  );
+};

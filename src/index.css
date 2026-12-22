@@ -1,0 +1,74 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    color-scheme: dark;
+  }
+
+  html,
+  body,
+  #root {
+    height: 100%;
+    margin: 0;
+    padding: 0;
+  }
+
+  body {
+    background-color: #091d16;
+    background-image:
+      radial-gradient(ellipse at 50% 35%, rgba(24, 78, 59, 0.55) 0%, rgba(11, 35, 27, 0.85) 60%, #071611 100%);
+    color: #f5f1e6;
+    font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, "Hiragino Sans", "Noto Sans JP", sans-serif;
+    -webkit-tap-highlight-color: transparent;
+  }
+}
+
+.felt-surface {
+  background-color: #0e2c22;
+  background-image:
+    radial-gradient(circle at 50% 50%, rgba(30, 96, 73, 0.42) 0%, rgba(12, 39, 30, 0.85) 75%),
+    repeating-linear-gradient(
+      45deg,
+      rgba(255, 255, 255, 0.012) 0px,
+      rgba(255, 255, 255, 0.012) 1px,
+      transparent 1px,
+      transparent 4px
+    );
+}
+
+.gold-border {
+  border-color: rgba(212, 168, 75, 0.28);
+}
+
+.font-jp {
+  font-family: "Hiragino Mincho ProN", "Yu Mincho", "Noto Serif JP", Georgia, serif;
+}
+
+/* Custom slim scrollbar */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: rgba(7, 22, 17, 0.5);
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(212, 168, 75, 0.3);
+  border-radius: 999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(212, 168, 75, 0.5);
+}
+
+@keyframes riichiPulse {
+  0%, 100% {
+    box-shadow: 0 0 0 0 rgba(214, 64, 69, 0.55);
+  }
+  50% {
+    box-shadow: 0 0 18px 2px rgba(214, 64, 69, 0.7);
+  }
+}
+
+.riichi-glow {
+  animation: riichiPulse 2.2s ease-in-out infinite;
+}
