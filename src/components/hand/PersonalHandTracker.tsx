@@ -32,6 +32,7 @@ import type { PersonalHandState } from '../../store/useHandStore';
 import type { WinAnalyzerDraft } from '../scoring/WinModal';
 import { MahjongTile } from '../tiles/MahjongTile';
 import { TilePicker } from '../tiles/TilePicker';
+import { CameraScannerModal } from '../vision/CameraScannerModal';
 
 interface PersonalHandTrackerProps {
   game: GameState;
@@ -71,6 +72,7 @@ export const PersonalHandTracker: React.FC<PersonalHandTrackerProps> = ({
   const [subTab, setSubTab] = useState<'play' | 'timeline' | 'archive'>('play');
   const [callMode, setCallMode] = useState<MeldType | null>(null);
   const [showTileLabels, setShowTileLabels] = useState(false);
+  const [showCameraModal, setShowCameraModal] = useState(false);
 
   const expectedReady = (4 - hand.calledMelds.length) * 3 + 1;
   const expectedDrawn = expectedReady + 1;
@@ -173,14 +175,15 @@ export const PersonalHandTracker: React.FC<PersonalHandTrackerProps> = ({
             </select>
           </div>
 
-          {/* Phase 2 Camera Seam Preview Pill */}
-          <div
-            title="Phase 2: On-device camera draw/discard recognition plugs directly into this hand pipeline."
-            className="inline-flex items-center gap-1.5 rounded-xl border border-[#d4a84b]/25 bg-[#d4a84b]/10 px-3 py-1.5 text-[11px] font-semibold text-[#e8c674]"
+          {/* Live Local Camera Scanner Trigger */}
+          <button
+            type="button"
+            onClick={() => setShowCameraModal(true)}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-b from-[#e4bc5d] to-[#c49231] px-3.5 py-1.5 text-xs font-extrabold text-[#091c15] shadow hover:brightness-110"
           >
             <Camera className="h-3.5 w-3.5" />
-            <span>Camera Input (Phase 2)</span>
-          </div>
+            <span>Camera Scan</span>
+          </button>
         </div>
       </div>
 
@@ -678,6 +681,19 @@ export const PersonalHandTracker: React.FC<PersonalHandTrackerProps> = ({
             ))
           )}
         </div>
+      )}
+      {showCameraModal && (
+        <CameraScannerModal
+          closedTiles={hand.closedTiles}
+          calledMeldCount={hand.calledMelds.length}
+          visibleTiles={visibleTiles}
+          allowAka={game.rules.akaDora}
+          onDrawTile={onDrawTile}
+          onDiscardTile={onDiscardAt}
+          onReplaceHandFromRackScan={onLoadSample}
+          onUndoHand={onUndo}
+          onClose={() => setShowCameraModal(false)}
+        />
       )}
     </div>
   );

@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Dices, Play, Settings2, X } from 'lucide-react';
+import { Dices, Play, Settings2, Wifi, X } from 'lucide-react';
 import { RULE_PRESETS, UMA_PRESETS, type RuleSet } from '../../engine/rules';
 import { WIND_KANJI, WIND_LABEL, WINDS } from '../../engine/tiles';
 
@@ -8,6 +8,7 @@ interface NewGameModalProps {
   initialRules: RuleSet;
   canClose: boolean;
   onStart: (names: [string, string, string, string], rules: RuleSet) => void;
+  onOpenJoinRoom?: () => void;
   onClose?: () => void;
 }
 
@@ -16,6 +17,7 @@ export const NewGameModal: React.FC<NewGameModalProps> = ({
   initialRules,
   canClose,
   onStart,
+  onOpenJoinRoom,
   onClose,
 }) => {
   const [names, setNames] = useState<[string, string, string, string]>([...initialNames]);
@@ -288,23 +290,37 @@ export const NewGameModal: React.FC<NewGameModalProps> = ({
         </div>
 
         {/* Footer */}
-        <div className="flex items-center justify-end gap-2.5 border-t border-white/10 bg-[#091a14] px-5 py-3.5">
-          {canClose && onClose && (
+        <div className="flex flex-wrap items-center justify-between gap-2.5 border-t border-white/10 bg-[#091a14] px-5 py-3.5">
+          {onOpenJoinRoom ? (
             <button
               type="button"
-              onClick={onClose}
-              className="rounded-xl border border-white/15 px-4 py-2.5 text-sm font-semibold text-emerald-100/80 hover:bg-white/10"
+              onClick={onOpenJoinRoom}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-400/35 bg-emerald-500/10 px-3.5 py-2.5 text-xs font-bold text-emerald-200 hover:bg-emerald-500/20"
             >
-              Cancel
+              <Wifi className="h-3.5 w-3.5" />
+              Join Synced Room
             </button>
+          ) : (
+            <div />
           )}
-          <button
-            type="submit"
-            className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-b from-[#e4bc5d] to-[#c49231] px-6 py-2.5 text-sm font-extrabold text-[#0a1d16] shadow-lg hover:brightness-110"
-          >
-            <Play className="h-4 w-4 fill-current" />
-            Start Game
-          </button>
+          <div className="flex items-center gap-2">
+            {canClose && onClose && (
+              <button
+                type="button"
+                onClick={onClose}
+                className="rounded-xl border border-white/15 px-4 py-2.5 text-sm font-semibold text-emerald-100/80 hover:bg-white/10"
+              >
+                Cancel
+              </button>
+            )}
+            <button
+              type="submit"
+              className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-b from-[#e4bc5d] to-[#c49231] px-6 py-2.5 text-sm font-extrabold text-[#0a1d16] shadow-lg hover:brightness-110"
+            >
+              <Play className="h-4 w-4 fill-current" />
+              Start Game
+            </button>
+          </div>
         </div>
       </form>
     </div>

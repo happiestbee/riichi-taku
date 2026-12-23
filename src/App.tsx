@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   BookOpen,
   Compass,
@@ -8,6 +8,7 @@ import {
   PlusCircle,
   Trophy,
   Undo2,
+  Wifi,
 } from 'lucide-react';
 import { useGameStore, type AppSection } from './store/useGameStore';
 import { useHandStore } from './store/useHandStore';
@@ -21,6 +22,8 @@ import { SpecialActionsModal } from './components/scoring/SpecialActionsModal';
 import { PersonalHandTracker } from './components/hand/PersonalHandTracker';
 import { HistoryView } from './components/history/HistoryView';
 import { YakuReferenceView } from './components/reference/YakuReferenceView';
+import { RoomSyncModal } from './components/sync/RoomSyncModal';
+import { parseRoomCodeFromUrl } from './sync/roomProtocol';
 import type { WinRecordPayload } from './engine/gameState';
 
 export function App() {
@@ -31,6 +34,11 @@ export function App() {
     toggleTableView,
     activeSection,
     setActiveSection,
+    roomStatus,
+    hostRoom,
+    joinRoom,
+    claimRoomSeat,
+    leaveRoom,
     startNewGame,
     rematch,
     onToggleRiichi,
@@ -67,6 +75,17 @@ export function App() {
   const [showDrawModal, setShowDrawModal] = useState(false);
   const [showSpecialModal, setShowSpecialModal] = useState(false);
   const [showDoraModal, setShowDoraModal] = useState(false);
+  const [showRoomModal, setShowRoomModal] = useState(false);
+  const [urlRoomCode, setUrlRoomCode] = useState<string | null>(null);
+
+  // Detect ?room=CODE invite links (from scanning a QR code on another phone)
+  useEffect(() => {
+    const code = parseRoomCodeFromUrl();
+    if (code) {
+      setUrlRoomCode(code);
+      setShowRoomModal(true);
+    }
+  }, []);
 
   const openWinModal = (preselectedWinner?: number, draft?: WinAnalyzerDraft | null) => {
     setWinModalState({ open: true, preselectedWinner, draft: draft ?? null });
@@ -88,6 +107,8 @@ export function App() {
     { id: 'history', label: 'History', icon: History },
     { id: 'reference', label: 'Yaku Guide', icon: BookOpen },
   ];
+
+  const isRoomSynced = roomStatus.role !== 'none' && roomStatus.roomCode !== null;
 
   return (
     <div className="flex min-h-screen flex-col">
@@ -130,6 +151,33 @@ export function App() {
 
           {/* Right Controls */}
           <div className="flex items-center gap-1.5">
+            {/* Multi-Phone Room Sync Pill */}
+            <button
+              type="button"
+              onClick={() => setShowRoomModal(true)}
+              className={`inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-xs font-bold transition-all ${
+                isRoomSynced
+                  ? 'border-emerald-400/55 bg-emerald-500/20 text-emerald-200'
+                  : 'border-white/12 bg-white/5 text-emerald-100/85 hover:bg-white/10'
+              }`}
+              title="Sync table live across multiple phones"
+            >
+              {isRoomSynced ? (
+                <>
+                  <span className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse" />
+                  <span className="font-mono">{roomStatus.roomCode}</span>
+                  <span className="hidden sm:inline text-[10px] opacity-80">
+                    ({Math.max(1, roomStatus.peers.length)})
+                  </span>
+                </>
+              ) : (
+                <>
+                  <Wifi className="h-3.5 w-3.5 text-emerald-300" />
+                  <span className="hidden sm:inline">Room Sync</span>
+                </>
+              )}
+            </button>
+
             {activeSection === 'table' && (
               <button
                 type="button"
@@ -140,12 +188,12 @@ export function App() {
                 {tableView === 'compass' ? (
                   <>
                     <LayoutList className="h-3.5 w-3.5" />
-                    <span className="hidden sm:inline">Portrait View</span>
+                    <span className="hidden lg:inline">Portrait</span>
                   </>
                 ) : (
                   <>
                     <Compass className="h-3.5 w-3.5" />
-                    <span className="hidden sm:inline">Compass View</span>
+                    <span className="hidden lg:inline">Compass</span>
                   </>
                 )}
               </button>
@@ -159,7 +207,7 @@ export function App() {
               title="Undo last round event"
             >
               <Undo2 className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">Undo</span>
+              <span className="hidden lg:inline">Undo</span>
             </button>
 
             <button
@@ -169,7 +217,7 @@ export function App() {
               title="Start new game or change rules"
             >
               <PlusCircle className="h-3.5 w-3.5 text-[#f3c969]" />
-              <span className="hidden sm:inline">New Game</span>
+              <span className="hidden lg:inline">New</span>
             </button>
           </div>
         </div>
@@ -273,7 +321,7 @@ export function App() {
       </nav>
 
       {/* Modals */}
-      {(!hasStartedGame || showNewGame) && (
+      {(!hasStartedGame && !showRoomModal) || showNewGame ? (
         <NewGameModal
           initialNames={game.players.map((p) => p.name) as [string, string, string, string]}
           initialRules={game.rules}
@@ -282,9 +330,13 @@ export function App() {
             startNewGame(names, rules);
             setShowNewGame(false);
           }}
+          onOpenJoinRoom={() => {
+            setShowNewGame(false);
+            setShowRoomModal(true);
+          }}
           onClose={() => setShowNewGame(false)}
         />
-      )}
+      ) : null}
 
       {winModalState.open && (
         <WinModal
@@ -327,6 +379,21 @@ export function App() {
           allowAka={game.rules.akaDora}
           onChange={onSetDoraIndicators}
           onClose={() => setShowDoraModal(false)}
+        />
+      )}
+
+      {showRoomModal && (
+        <RoomSyncModal
+          game={game}
+          roomStatus={roomStatus}
+          mySeatIndex={hand.seatPlayerIndex}
+          initialJoinCode={urlRoomCode}
+          onHostRoom={hostRoom}
+          onJoinRoom={joinRoom}
+          onClaimSeat={claimRoomSeat}
+          onSyncMyHandSeat={setSeatPlayerIndex}
+          onLeaveRoom={leaveRoom}
+          onClose={() => setShowRoomModal(false)}
         />
       )}
     </div>
