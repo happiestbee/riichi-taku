@@ -203,6 +203,21 @@ export function setDoraIndicators(state: GameState, indicators: TileId[]): GameS
   };
 }
 
+/**
+ * Updates a player's display name (used when players nickname themselves in a room or My Seat view).
+ */
+export function renamePlayer(state: GameState, playerIndex: number, rawName: string): GameState {
+  if (playerIndex < 0 || playerIndex >= state.players.length) return state;
+  const trimmed = rawName.trim().slice(0, 18);
+  if (!trimmed || state.players[playerIndex].name === trimmed) return state;
+  const players = clonePlayers(state.players);
+  players[playerIndex].name = trimmed;
+  return {
+    ...state,
+    players,
+  };
+}
+
 function advanceDealer(
   roundWind: RoundWind,
   roundNumber: number,
@@ -287,6 +302,16 @@ export interface WinPreview {
 export function previewWin(state: GameState, payload: WinRecordPayload): WinPreview {
   const deltas: [number, number, number, number] = [0, 0, 0, 0];
   const results: { winnerIndex: number; score: ScoreResult }[] = [];
+
+  if (payload.winners.length === 0) {
+    return {
+      deltas,
+      results,
+      dealerRetains: false,
+      nextHonba: state.honba,
+      riichiWinnerIndex: state.dealerIndex,
+    };
+  }
 
   if (payload.isTsumo) {
     const win = payload.winners[0];

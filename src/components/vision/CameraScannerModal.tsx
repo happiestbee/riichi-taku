@@ -99,6 +99,7 @@ export const CameraScannerModal: React.FC<CameraScannerModalProps> = ({
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
+  const mountedRef = useRef(true);
   const voterRef = useRef<StabilityVoter>(
     new StabilityVoter({ windowSize: 6, requiredAgree: 4, minConfidence: 0.62, cooldownMs: 1400 })
   );
@@ -137,8 +138,24 @@ export const CameraScannerModal: React.FC<CameraScannerModalProps> = ({
   }, []);
 
   useEffect(() => {
-    return () => stopCamera();
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      stopCamera();
+    };
   }, [stopCamera]);
+
+  // Re-attach live stream when returning to Scan/Calibrate tab after visiting ONNX tab
+  useEffect(() => {
+    if ((tab === 'scan' || tab === 'calibrate') && cameraActive && streamRef.current && videoRef.current) {
+      if (videoRef.current.srcObject !== streamRef.current) {
+        videoRef.current.srcObject = streamRef.current;
+        void videoRef.current.play().catch(() => {
+          // ignore autoplay rejections
+        });
+      }
+    }
+  }, [tab, cameraActive]);
 
   const startCamera = useCallback(
     async (facing: 'environment' | 'user' = facingMode) => {
@@ -159,6 +176,10 @@ export const CameraScannerModal: React.FC<CameraScannerModalProps> = ({
           },
           audio: false,
         });
+        if (!mountedRef.current) {
+          for (const track of stream.getTracks()) track.stop();
+          return;
+        }
         streamRef.current = stream;
         if (videoRef.current) {
           videoRef.current.srcObject = stream;

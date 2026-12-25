@@ -1057,10 +1057,14 @@ export const WinModal: React.FC<WinModalProps> = ({
                           onClick={() =>
                             updateActiveHand((p) => {
                               const next = p.closedTiles.filter((_, i) => i !== idx);
+                              const nextWinIdx =
+                                idx < p.winTileIndexInClosed
+                                  ? p.winTileIndexInClosed - 1
+                                  : Math.min(p.winTileIndexInClosed, next.length - 1);
                               return {
                                 ...p,
                                 closedTiles: next,
-                                winTileIndexInClosed: Math.min(p.winTileIndexInClosed, next.length - 1),
+                                winTileIndexInClosed: nextWinIdx,
                               };
                             })
                           }

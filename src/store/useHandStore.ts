@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { CalledMeld, MeldType } from '../engine/handDecomposer';
-import { sortTiles, type TileId } from '../engine/tiles';
+import { sortTiles, tileToIndex, type TileId } from '../engine/tiles';
 
 const HAND_STORAGE_KEY = 'riichi_taku_hand_v1';
 
@@ -190,19 +190,31 @@ export function useHandStore() {
 
       // Determine which tiles came from our own closed hand vs called from opponent
       const tilesFromHand = [...tiles];
+      const finalMeldTiles: TileId[] = [];
       if (calledFromOther && type !== 'kan_closed') {
         const dropIdx = tilesFromHand.indexOf(calledFromOther);
-        if (dropIdx !== -1) tilesFromHand.splice(dropIdx, 1);
-      }
-
-      for (const t of tilesFromHand) {
-        const foundIdx = remaining.indexOf(t);
-        if (foundIdx !== -1) {
-          remaining.splice(foundIdx, 1);
+        if (dropIdx !== -1) {
+          tilesFromHand.splice(dropIdx, 1);
+          finalMeldTiles.push(calledFromOther);
         }
       }
 
-      const nextMeld: CalledMeld = { type, tiles: sortTiles(tiles) };
+      for (const t of tilesFromHand) {
+        let foundIdx = remaining.indexOf(t);
+        if (foundIdx === -1) {
+          // Fall back to canonical tile match so Red 5s (0m/0p/0s) are properly pulled into 5m/5p/5s melds
+          const targetIdx = tileToIndex(t);
+          foundIdx = remaining.findIndex((r) => tileToIndex(r) === targetIdx);
+        }
+        if (foundIdx !== -1) {
+          const [pulled] = remaining.splice(foundIdx, 1);
+          finalMeldTiles.push(pulled);
+        } else {
+          finalMeldTiles.push(t);
+        }
+      }
+
+      const nextMeld: CalledMeld = { type, tiles: sortTiles(finalMeldTiles) };
       const labelMap: Record<MeldType, string> = {
         chi: 'Chi',
         pon: 'Pon',

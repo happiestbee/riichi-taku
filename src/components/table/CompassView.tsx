@@ -12,6 +12,7 @@ import { HonbaStickIcon, RiichiStickIcon } from '../tiles/TenbouStick';
 
 interface CompassViewProps {
   game: GameState;
+  mySeatIndex?: number | null;
   onToggleRiichi: (playerIndex: number) => void;
   onOpenWin: (preselectedWinner?: number) => void;
   onOpenDraw: () => void;
@@ -21,6 +22,7 @@ interface CompassViewProps {
 
 export const CompassView: React.FC<CompassViewProps> = ({
   game,
+  mySeatIndex = null,
   onToggleRiichi,
   onOpenWin,
   onOpenDraw,
@@ -42,6 +44,7 @@ export const CompassView: React.FC<CompassViewProps> = ({
     const player = game.players[playerIndex];
     const seatWind = getPlayerSeatWind(game, playerIndex);
     const isDealer = playerIndex === game.dealerIndex;
+    const isMe = mySeatIndex === playerIndex;
     const isAnchor = deltaAnchor === playerIndex;
     const delta =
       deltaAnchor !== null && deltaAnchor !== playerIndex
@@ -88,8 +91,15 @@ export const CompassView: React.FC<CompassViewProps> = ({
               {WIND_KANJI[seatWind]}
             </div>
             <div className="min-w-0">
-              <div className="truncate text-xs sm:text-sm font-bold text-[#f7f3e8] leading-tight">
-                {player.name}
+              <div className="flex items-center gap-1 min-w-0">
+                <span className="truncate text-xs sm:text-sm font-bold text-[#f7f3e8] leading-tight">
+                  {player.name}
+                </span>
+                {isMe && (
+                  <span className="shrink-0 rounded bg-[#d4a84b]/25 px-1 py-px text-[8px] font-extrabold text-[#f3c969]">
+                    You
+                  </span>
+                )}
               </div>
               <div className="flex items-center gap-1 text-[9px] sm:text-[10px] text-emerald-200/65 leading-tight mt-0.5">
                 {isDealer ? (

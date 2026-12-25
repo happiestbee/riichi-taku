@@ -12,6 +12,7 @@ import { HonbaStickIcon, RiichiStickIcon } from '../tiles/TenbouStick';
 
 interface PortraitViewProps {
   game: GameState;
+  mySeatIndex?: number | null;
   onToggleRiichi: (playerIndex: number) => void;
   onOpenWin: (preselectedWinner?: number) => void;
   onOpenDraw: () => void;
@@ -22,6 +23,7 @@ interface PortraitViewProps {
 
 export const PortraitView: React.FC<PortraitViewProps> = ({
   game,
+  mySeatIndex = null,
   onToggleRiichi,
   onOpenWin,
   onOpenDraw,
@@ -150,6 +152,11 @@ export const PortraitView: React.FC<PortraitViewProps> = ({
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-1.5">
                       <span className="truncate text-base font-bold text-[#f7f3e8]">{player.name}</span>
+                      {mySeatIndex === idx && (
+                        <span className="rounded-md bg-[#d4a84b]/25 border border-[#d4a84b]/45 px-1.5 py-0.5 text-[10px] font-extrabold text-[#f3c969]">
+                          You
+                        </span>
+                      )}
                       <span className={`rounded-md border px-1.5 py-0.5 text-[10px] font-bold ${badge.cls}`}>
                         {badge.label}
                       </span>

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   adjustScoresManual,
   createNewGame,
@@ -7,6 +7,7 @@ import {
   recordChombo,
   recordExhaustiveDraw,
   recordWin,
+  renamePlayer,
   setDoraIndicators,
   toggleRiichi,
   undoLastEvent,
@@ -20,8 +21,9 @@ import { sharedRoomSync, type RoomStatusSnapshot } from '../sync/roomTransport';
 
 const GAME_STORAGE_KEY = 'riichi_taku_game_v1';
 const VIEW_STORAGE_KEY = 'riichi_taku_view_v1';
+const NICKNAME_STORAGE_KEY = 'riichi_taku_nickname_v1';
 
-export type TableViewMode = 'compass' | 'portrait';
+export type TableViewMode = 'compass' | 'portrait' | 'seat';
 export type AppSection = 'table' | 'hand' | 'history' | 'reference';
 
 function loadSavedGame(): GameState | null {
@@ -41,19 +43,38 @@ function loadSavedGame(): GameState | null {
 function loadSavedView(): TableViewMode {
   try {
     const raw = localStorage.getItem(VIEW_STORAGE_KEY);
-    if (raw === 'compass' || raw === 'portrait') return raw;
+    if (raw === 'compass' || raw === 'portrait' || raw === 'seat') return raw;
   } catch {
     // ignore
   }
   return 'compass';
 }
 
+function loadSavedNickname(): string {
+  try {
+    return (localStorage.getItem(NICKNAME_STORAGE_KEY) ?? '').trim().slice(0, 18);
+  } catch {
+    return '';
+  }
+}
+
 export function useGameStore() {
   const [game, setGame] = useState<GameState>(
     () => loadSavedGame() ?? createNewGame(['East', 'South', 'West', 'North'], DEFAULT_RULES)
   );
+  const gameRef = useRef<GameState>(game);
+  gameRef.current = game;
   const [hasStartedGame, setHasStartedGame] = useState<boolean>(() => loadSavedGame() !== null);
   const [tableView, setTableView] = useState<TableViewMode>(loadSavedView);
+  const lastFullTableViewRef = useRef<'compass' | 'portrait'>(
+    tableView === 'portrait' ? 'portrait' : 'compass'
+  );
+  if (tableView === 'compass' || tableView === 'portrait') {
+    lastFullTableViewRef.current = tableView;
+  }
+  const [nickname, setNicknameState] = useState<string>(loadSavedNickname);
+  const nicknameRef = useRef<string>(nickname);
+  nicknameRef.current = nickname;
   const [activeSection, setActiveSection] = useState<AppSection>('table');
   const [roomStatus, setRoomStatus] = useState<RoomStatusSnapshot>(() =>
     sharedRoomSync.getSnapshot()
@@ -63,6 +84,7 @@ export function useGameStore() {
   useEffect(() => {
     const unsubStatus = sharedRoomSync.subscribeStatus(setRoomStatus);
     const unsubState = sharedRoomSync.subscribe((remoteState) => {
+      gameRef.current = remoteState;
       setGame(remoteState);
       setHasStartedGame(true);
     });
@@ -89,19 +111,28 @@ export function useGameStore() {
     }
   }, [tableView]);
 
+  useEffect(() => {
+    try {
+      localStorage.setItem(NICKNAME_STORAGE_KEY, nickname);
+    } catch {
+      // Ignore
+    }
+  }, [nickname]);
+
   const applyAndSync = useCallback((updater: (prev: GameState) => GameState) => {
-    setGame((prev) => {
-      const next = updater(prev);
-      if (next !== prev) {
-        sharedRoomSync.publishState(next);
-      }
-      return next;
-    });
+    const prev = gameRef.current;
+    const next = updater(prev);
+    if (next !== prev) {
+      gameRef.current = next;
+      setGame(next);
+      sharedRoomSync.publishState(next);
+    }
   }, []);
 
   const startNewGame = useCallback(
     (names: [string, string, string, string], rules: RuleSet) => {
       const next = createNewGame(names, rules);
+      gameRef.current = next;
       setGame(next);
       setHasStartedGame(true);
       setActiveSection('table');
@@ -168,6 +199,13 @@ export function useGameStore() {
     [applyAndSync]
   );
 
+  const onRenamePlayer = useCallback(
+    (playerIndex: number, name: string) => {
+      applyAndSync((prev) => renamePlayer(prev, playerIndex, name));
+    },
+    [applyAndSync]
+  );
+
   const onUndo = useCallback(() => {
     applyAndSync((prev) => undoLastEvent(prev));
   }, [applyAndSync]);
@@ -177,32 +215,74 @@ export function useGameStore() {
   }, [applyAndSync]);
 
   const toggleTableView = useCallback(() => {
-    setTableView((prev) => (prev === 'compass' ? 'portrait' : 'compass'));
+    setTableView((prev) => (prev === 'compass' ? 'portrait' : prev === 'portrait' ? 'seat' : 'compass'));
+  }, []);
+
+  const toggleSoloSeatView = useCallback(() => {
+    setTableView((prev) => (prev === 'seat' ? lastFullTableViewRef.current : 'seat'));
+  }, []);
+
+  const saveNickname = useCallback((raw: string): string => {
+    const trimmed = raw.trim().slice(0, 18);
+    nicknameRef.current = trimmed;
+    setNicknameState(trimmed);
+    return trimmed;
   }, []);
 
   const hostRoom = useCallback(
-    async (seatIndex: number | null) => {
-      const label = seatIndex !== null ? game.players[seatIndex]?.name ?? 'Host' : 'Host';
-      return sharedRoomSync.hostRoom(game, { seatIndex, label });
+    async (seatIndex: number | null, customNickname?: string) => {
+      const current = gameRef.current;
+      const effectiveNickname =
+        customNickname !== undefined ? saveNickname(customNickname) : nicknameRef.current;
+      const label =
+        effectiveNickname || (seatIndex !== null ? current.players[seatIndex]?.name ?? 'Host' : 'Host');
+      setHasStartedGame(true);
+      return sharedRoomSync.hostRoom(current, { seatIndex, label, nickname: effectiveNickname });
     },
-    [game]
+    [saveNickname]
   );
 
   const joinRoom = useCallback(
-    async (roomCode: string, seatIndex: number | null) => {
-      const label = seatIndex !== null ? game.players[seatIndex]?.name ?? `Seat ${seatIndex + 1}` : 'Guest';
-      await sharedRoomSync.joinRoom(roomCode, { seatIndex, label });
+    async (roomCode: string, seatIndex: number | null, customNickname?: string) => {
+      const current = gameRef.current;
+      const effectiveNickname =
+        customNickname !== undefined ? saveNickname(customNickname) : nicknameRef.current;
+      const label =
+        effectiveNickname ||
+        (seatIndex !== null ? current.players[seatIndex]?.name ?? `Seat ${seatIndex + 1}` : 'Guest');
+      await sharedRoomSync.joinRoom(roomCode, { seatIndex, label, nickname: effectiveNickname });
     },
-    [game.players]
+    [saveNickname]
   );
 
   const claimRoomSeat = useCallback(
-    (seatIndex: number | null) => {
-      const label = seatIndex !== null ? game.players[seatIndex]?.name ?? `Seat ${seatIndex + 1}` : 'Spectator';
-      sharedRoomSync.claimSeat(seatIndex, label);
+    (seatIndex: number | null, customNickname?: string) => {
+      const current = gameRef.current;
+      const effectiveNickname =
+        customNickname !== undefined ? saveNickname(customNickname) : nicknameRef.current;
+      const label =
+        effectiveNickname ||
+        (seatIndex !== null ? current.players[seatIndex]?.name ?? `Seat ${seatIndex + 1}` : 'Spectator');
+      sharedRoomSync.claimSeat(seatIndex, label, effectiveNickname);
     },
-    [game.players]
+    [saveNickname]
   );
+
+  const updateMyNickname = useCallback(
+    (rawNickname: string, fallbackSeatIndex: number) => {
+      const trimmed = saveNickname(rawNickname);
+      if (sharedRoomSync.mode === 'room') {
+        sharedRoomSync.updateNickname(trimmed);
+      } else if (trimmed) {
+        onRenamePlayer(fallbackSeatIndex, trimmed);
+      }
+    },
+    [saveNickname, onRenamePlayer]
+  );
+
+  const retryRoomConnection = useCallback(() => {
+    sharedRoomSync.retryConnection();
+  }, []);
 
   const leaveRoom = useCallback(() => {
     sharedRoomSync.leaveRoom();
@@ -215,12 +295,17 @@ export function useGameStore() {
     tableView,
     setTableView,
     toggleTableView,
+    toggleSoloSeatView,
+    nickname,
+    setNickname: saveNickname,
+    updateMyNickname,
     activeSection,
     setActiveSection,
     roomStatus,
     hostRoom,
     joinRoom,
     claimRoomSeat,
+    retryRoomConnection,
     leaveRoom,
     startNewGame,
     rematch,
@@ -231,6 +316,7 @@ export function useGameStore() {
     onRecordChombo,
     onManualAdjust,
     onSetDoraIndicators,
+    onRenamePlayer,
     onUndo,
     onFinishManually,
   };

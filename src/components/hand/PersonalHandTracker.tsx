@@ -238,7 +238,7 @@ export const PersonalHandTracker: React.FC<PersonalHandTrackerProps> = ({
           <button
             type="button"
             onClick={() => onClearHand(`${roundLabel.english} (${WIND_LABEL[seatWind]})`)}
-            disabled={hand.closedTiles.length === 0 && hand.discards.length === 0}
+            disabled={hand.closedTiles.length === 0 && hand.discards.length === 0 && hand.calledMelds.length === 0}
             className="inline-flex items-center gap-1 rounded-lg border border-rose-400/30 bg-rose-500/10 px-2.5 py-1.5 text-xs font-semibold text-rose-200 hover:bg-rose-500/20 disabled:opacity-35"
           >
             <RotateCcw className="h-3.5 w-3.5" />

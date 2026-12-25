@@ -112,7 +112,14 @@ export const SpecialActionsModal: React.FC<SpecialActionsModalProps> = ({
                       <div>
                         <div className="text-sm font-bold">{p.name}</div>
                         <div className="text-[10px] text-rose-200/80">
-                          Pays {isDealer ? '12,000 (4k all)' : '8,000 (4k/2k)'}
+                          Pays{' '}
+                          {game.rules.chomboRule === 'flat_12000'
+                            ? '12,000 (4k all)'
+                            : game.rules.chomboRule === 'flat_8000'
+                              ? '8,000 (4k/2k)'
+                              : isDealer
+                                ? '12,000 (4k all)'
+                                : '8,000 (4k/2k)'}
                         </div>
                       </div>
                     </button>

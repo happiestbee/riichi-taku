@@ -8,12 +8,14 @@ import {
   PlusCircle,
   Trophy,
   Undo2,
+  User,
   Wifi,
 } from 'lucide-react';
-import { useGameStore, type AppSection } from './store/useGameStore';
+import { useGameStore, type AppSection, type TableViewMode } from './store/useGameStore';
 import { useHandStore } from './store/useHandStore';
 import { CompassView } from './components/table/CompassView';
 import { PortraitView } from './components/table/PortraitView';
+import { PlayerSeatView } from './components/table/PlayerSeatView';
 import { DoraModal } from './components/table/DoraModal';
 import { NewGameModal } from './components/setup/NewGameModal';
 import { WinModal, type WinAnalyzerDraft } from './components/scoring/WinModal';
@@ -31,13 +33,17 @@ export function App() {
     game,
     hasStartedGame,
     tableView,
-    toggleTableView,
+    setTableView,
+    toggleSoloSeatView,
+    nickname,
+    updateMyNickname,
     activeSection,
     setActiveSection,
     roomStatus,
     hostRoom,
     joinRoom,
     claimRoomSeat,
+    retryRoomConnection,
     leaveRoom,
     startNewGame,
     rematch,
@@ -102,13 +108,50 @@ export function App() {
   };
 
   const navItems: { id: AppSection; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
-    { id: 'table', label: 'Table', icon: tableView === 'compass' ? Compass : LayoutList },
+    {
+      id: 'table',
+      label: 'Table',
+      icon: tableView === 'seat' ? User : tableView === 'compass' ? Compass : LayoutList,
+    },
     { id: 'hand', label: 'My Hand', icon: Hand },
     { id: 'history', label: 'History', icon: History },
     { id: 'reference', label: 'Yaku Guide', icon: BookOpen },
   ];
 
   const isRoomSynced = roomStatus.role !== 'none' && roomStatus.roomCode !== null;
+  const isRoomHealthy = roomStatus.status === 'hosting' || roomStatus.status === 'connected';
+  const isRoomError = roomStatus.status === 'error';
+  const effectiveSeatIndex =
+    isRoomSynced && roomStatus.localSeatIndex !== null
+      ? roomStatus.localSeatIndex
+      : hand.seatPlayerIndex;
+
+  const handleSelectMySeat = (seatIdx: number) => {
+    setSeatPlayerIndex(seatIdx);
+    if (isRoomSynced) {
+      claimRoomSeat(seatIdx);
+    }
+  };
+
+  const handleUpdateNickname = (nextNickname: string) => {
+    updateMyNickname(nextNickname, effectiveSeatIndex);
+  };
+
+  const handleLeaveRoom = () => {
+    leaveRoom();
+    setUrlRoomCode(null);
+    if (typeof window !== 'undefined') {
+      try {
+        const url = new URL(window.location.href);
+        if (url.searchParams.has('room')) {
+          url.searchParams.delete('room');
+          window.history.replaceState({}, '', url.toString());
+        }
+      } catch {
+        // ignore URL cleanup errors
+      }
+    }
+  };
 
   return (
     <div className="flex min-h-screen flex-col">
@@ -157,17 +200,37 @@ export function App() {
               onClick={() => setShowRoomModal(true)}
               className={`inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-xs font-bold transition-all ${
                 isRoomSynced
-                  ? 'border-emerald-400/55 bg-emerald-500/20 text-emerald-200'
+                  ? isRoomError
+                    ? 'border-rose-400/60 bg-rose-500/20 text-rose-200'
+                    : isRoomHealthy
+                      ? 'border-emerald-400/55 bg-emerald-500/20 text-emerald-200'
+                      : 'border-amber-400/55 bg-amber-500/20 text-amber-200'
                   : 'border-white/12 bg-white/5 text-emerald-100/85 hover:bg-white/10'
               }`}
-              title="Sync table live across multiple phones"
+              title={
+                isRoomSynced
+                  ? `Room ${roomStatus.roomCode}: ${roomStatus.transportDetail}`
+                  : 'Sync table live across multiple phones'
+              }
             >
               {isRoomSynced ? (
                 <>
-                  <span className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse" />
+                  <span
+                    className={`h-2 w-2 rounded-full ${
+                      isRoomError
+                        ? 'bg-rose-400'
+                        : isRoomHealthy
+                          ? 'bg-emerald-400 animate-pulse'
+                          : 'bg-amber-400 animate-pulse'
+                    }`}
+                  />
                   <span className="font-mono">{roomStatus.roomCode}</span>
                   <span className="hidden sm:inline text-[10px] opacity-80">
-                    ({Math.max(1, roomStatus.peers.length)})
+                    {isRoomError
+                      ? 'Offline'
+                      : isRoomHealthy
+                        ? `(${Math.max(1, roomStatus.peers.length)})`
+                        : '...'}
                   </span>
                 </>
               ) : (
@@ -181,21 +244,18 @@ export function App() {
             {activeSection === 'table' && (
               <button
                 type="button"
-                onClick={toggleTableView}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-[#d4a84b]/35 bg-[#d4a84b]/12 px-2.5 py-1.5 text-xs font-bold text-[#f3c969] hover:bg-[#d4a84b]/22"
-                title="Switch between 4-way center-table Compass and Portrait Scorekeeper"
+                onClick={toggleSoloSeatView}
+                className={`inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-xs font-bold transition-all ${
+                  tableView === 'seat'
+                    ? 'border-[#d4a84b] bg-[#d4a84b] text-[#091c15] shadow'
+                    : 'border-[#d4a84b]/35 bg-[#d4a84b]/12 text-[#f3c969] hover:bg-[#d4a84b]/22'
+                }`}
+                title="Toggle My Seat solo display mode (just your own score & wind)"
               >
-                {tableView === 'compass' ? (
-                  <>
-                    <LayoutList className="h-3.5 w-3.5" />
-                    <span className="hidden lg:inline">Portrait</span>
-                  </>
-                ) : (
-                  <>
-                    <Compass className="h-3.5 w-3.5" />
-                    <span className="hidden lg:inline">Compass</span>
-                  </>
-                )}
+                <User className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">
+                  {tableView === 'seat' ? 'All Seats' : 'My Seat'}
+                </span>
               </button>
             )}
 
@@ -244,35 +304,89 @@ export function App() {
 
       {/* Main Content Area */}
       <main className="mx-auto flex w-full max-w-6xl flex-1 flex-col p-3 pb-20 sm:p-5 md:pb-6">
-        {activeSection === 'table' &&
-          (tableView === 'compass' ? (
-            <div className="flex flex-1 flex-col">
-              <CompassView
+        {activeSection === 'table' && (
+          <div className="flex flex-1 flex-col gap-3">
+            {/* 3-Mode Table Display Switcher: Compass | All Players | My Seat */}
+            <div className="mx-auto flex w-full max-w-xl items-center justify-center">
+              <div className="grid w-full grid-cols-3 gap-1 rounded-2xl border border-white/10 bg-[#081913]/90 p-1">
+                {(
+                  [
+                    { id: 'compass', label: 'Compass', icon: Compass },
+                    { id: 'portrait', label: 'All Players', icon: LayoutList },
+                    { id: 'seat', label: 'My Seat Only', icon: User },
+                  ] as { id: TableViewMode; label: string; icon: React.ComponentType<{ className?: string }> }[]
+                ).map(({ id, label, icon: Icon }) => {
+                  const active = tableView === id;
+                  return (
+                    <button
+                      key={id}
+                      type="button"
+                      onClick={() => setTableView(id)}
+                      className={`inline-flex items-center justify-center gap-1.5 rounded-xl py-1.5 px-2 text-xs font-bold transition-all ${
+                        active
+                          ? 'bg-[#194434] text-[#f7d98b] ring-1 ring-[#d4a84b]/55 shadow'
+                          : 'text-emerald-200/65 hover:bg-white/5 hover:text-white'
+                      }`}
+                    >
+                      <Icon className="h-3.5 w-3.5 shrink-0" />
+                      <span className="truncate">{label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {tableView === 'compass' && (
+              <div className="flex flex-1 flex-col">
+                <CompassView
+                  game={game}
+                  mySeatIndex={isRoomSynced ? effectiveSeatIndex : null}
+                  onToggleRiichi={onToggleRiichi}
+                  onOpenWin={(winnerIdx) => openWinModal(winnerIdx)}
+                  onOpenDraw={() => setShowDrawModal(true)}
+                  onOpenSpecial={() => setShowSpecialModal(true)}
+                  onOpenDora={() => setShowDoraModal(true)}
+                />
+              </div>
+            )}
+
+            {tableView === 'portrait' && (
+              <PortraitView
                 game={game}
+                mySeatIndex={isRoomSynced ? effectiveSeatIndex : null}
                 onToggleRiichi={onToggleRiichi}
                 onOpenWin={(winnerIdx) => openWinModal(winnerIdx)}
                 onOpenDraw={() => setShowDrawModal(true)}
                 onOpenSpecial={() => setShowSpecialModal(true)}
                 onOpenDora={() => setShowDoraModal(true)}
+                onUndo={onUndo}
               />
-            </div>
-          ) : (
-            <PortraitView
-              game={game}
-              onToggleRiichi={onToggleRiichi}
-              onOpenWin={(winnerIdx) => openWinModal(winnerIdx)}
-              onOpenDraw={() => setShowDrawModal(true)}
-              onOpenSpecial={() => setShowSpecialModal(true)}
-              onOpenDora={() => setShowDoraModal(true)}
-              onUndo={onUndo}
-            />
-          ))}
+            )}
+
+            {tableView === 'seat' && (
+              <PlayerSeatView
+                game={game}
+                mySeatIndex={effectiveSeatIndex}
+                myNickname={nickname}
+                isRoomSynced={isRoomSynced}
+                onSelectSeat={handleSelectMySeat}
+                onUpdateNickname={handleUpdateNickname}
+                onToggleRiichi={onToggleRiichi}
+                onOpenWin={(winnerIdx) => openWinModal(winnerIdx)}
+                onOpenDraw={() => setShowDrawModal(true)}
+                onOpenSpecial={() => setShowSpecialModal(true)}
+                onOpenDora={() => setShowDoraModal(true)}
+                onUndo={onUndo}
+              />
+            )}
+          </div>
+        )}
 
         {activeSection === 'hand' && (
           <PersonalHandTracker
             game={game}
-            hand={hand}
-            onSetSeat={setSeatPlayerIndex}
+            hand={{ ...hand, seatPlayerIndex: effectiveSeatIndex }}
+            onSetSeat={handleSelectMySeat}
             onToggleAutoSort={toggleAutoSort}
             onDrawTile={drawTile}
             onDiscardAt={discardTileAt}
@@ -386,13 +500,18 @@ export function App() {
         <RoomSyncModal
           game={game}
           roomStatus={roomStatus}
-          mySeatIndex={hand.seatPlayerIndex}
+          mySeatIndex={effectiveSeatIndex}
+          myNickname={nickname}
+          isSoloSeatMode={tableView === 'seat'}
           initialJoinCode={urlRoomCode}
           onHostRoom={hostRoom}
           onJoinRoom={joinRoom}
           onClaimSeat={claimRoomSeat}
+          onUpdateNickname={handleUpdateNickname}
+          onRetryConnection={retryRoomConnection}
+          onToggleSoloSeatMode={toggleSoloSeatView}
           onSyncMyHandSeat={setSeatPlayerIndex}
-          onLeaveRoom={leaveRoom}
+          onLeaveRoom={handleLeaveRoom}
           onClose={() => setShowRoomModal(false)}
         />
       )}
