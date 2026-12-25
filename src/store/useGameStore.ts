@@ -17,6 +17,7 @@ import {
 } from '../engine/gameState';
 import { DEFAULT_RULES, type RuleSet } from '../engine/rules';
 import type { TileId } from '../engine/tiles';
+import { parseRoomCodeFromUrl } from '../sync/roomProtocol';
 import { sharedRoomSync, type RoomStatusSnapshot } from '../sync/roomTransport';
 
 const GAME_STORAGE_KEY = 'riichi_taku_game_v1';
@@ -80,7 +81,8 @@ export function useGameStore() {
     sharedRoomSync.getSnapshot()
   );
 
-  // Subscribe to multi-phone Room Sync status & incoming remote game states
+  // Subscribe to multi-phone Room Sync status & incoming remote game states,
+  // and silently restore any active room session after locking/reopening the browser.
   useEffect(() => {
     const unsubStatus = sharedRoomSync.subscribeStatus(setRoomStatus);
     const unsubState = sharedRoomSync.subscribe((remoteState) => {
@@ -88,6 +90,8 @@ export function useGameStore() {
       setGame(remoteState);
       setHasStartedGame(true);
     });
+    const urlInviteCode = parseRoomCodeFromUrl();
+    void sharedRoomSync.restoreSession({ skipIfDifferentFromCode: urlInviteCode });
     return () => {
       unsubStatus();
       unsubState();

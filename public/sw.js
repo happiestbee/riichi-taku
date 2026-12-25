@@ -1,4 +1,4 @@
-const CACHE_NAME = 'riichi-taku-v2';
+const CACHE_NAME = 'riichi-taku-v3';
 
 self.addEventListener('install', (event) => {
   self.skipWaiting();
@@ -20,6 +20,7 @@ self.addEventListener('fetch', (event) => {
   if (event.request.method !== 'GET') return;
   const url = new URL(event.request.url);
   if (url.origin !== self.location.origin) return;
+  if (url.pathname.startsWith('/api/')) return;
 
   // Normalize room-invite navigation URLs (e.g. /?room=K7P2) under '/' so Cache Storage does not bloat
   const cacheKey = event.request.mode === 'navigate' ? '/' : event.request;

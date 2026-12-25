@@ -15,6 +15,7 @@ export interface RoomPeerInfo {
   seatIndex: number | null; // 0..3 or null if spectator
   role: 'host' | 'guest';
   joinedAt: number;
+  lastSeen?: number;
   hasCustomNickname?: boolean;
 }
 

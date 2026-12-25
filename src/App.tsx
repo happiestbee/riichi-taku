@@ -6,6 +6,7 @@ import {
   History,
   LayoutList,
   PlusCircle,
+  Sun,
   Trophy,
   Undo2,
   User,
@@ -13,6 +14,7 @@ import {
 } from 'lucide-react';
 import { useGameStore, type AppSection, type TableViewMode } from './store/useGameStore';
 import { useHandStore } from './store/useHandStore';
+import { useWakeLock } from './hooks/useWakeLock';
 import { CompassView } from './components/table/CompassView';
 import { PortraitView } from './components/table/PortraitView';
 import { PlayerSeatView } from './components/table/PlayerSeatView';
@@ -26,6 +28,7 @@ import { HistoryView } from './components/history/HistoryView';
 import { YakuReferenceView } from './components/reference/YakuReferenceView';
 import { RoomSyncModal } from './components/sync/RoomSyncModal';
 import { parseRoomCodeFromUrl } from './sync/roomProtocol';
+import { sharedRoomSync } from './sync/roomTransport';
 import type { WinRecordPayload } from './engine/gameState';
 
 export function App() {
@@ -72,6 +75,9 @@ export function App() {
     clearHand,
   } = useHandStore();
 
+  const wakeLock = useWakeLock();
+  const [wakeLockNotice, setWakeLockNotice] = useState<string | null>(null);
+
   const [showNewGame, setShowNewGame] = useState(false);
   const [winModalState, setWinModalState] = useState<{
     open: boolean;
@@ -84,14 +90,29 @@ export function App() {
   const [showRoomModal, setShowRoomModal] = useState(false);
   const [urlRoomCode, setUrlRoomCode] = useState<string | null>(null);
 
-  // Detect ?room=CODE invite links (from scanning a QR code on another phone)
+  // Detect ?room=CODE invite links (from scanning a QR code on another phone).
+  // Skip auto-opening the modal if this device already saved/restored that exact room.
   useEffect(() => {
     const code = parseRoomCodeFromUrl();
     if (code) {
       setUrlRoomCode(code);
-      setShowRoomModal(true);
+      const saved = sharedRoomSync.getSavedSession();
+      if (!saved || saved.roomCode !== code) {
+        setShowRoomModal(true);
+      }
     }
   }, []);
+
+  const handleToggleWakeLock = () => {
+    if (!wakeLock.supported) {
+      setWakeLockNotice(
+        'Keep Screen On is not supported by this browser. Open in Safari or Chrome over HTTPS.'
+      );
+      window.setTimeout(() => setWakeLockNotice(null), 4000);
+      return;
+    }
+    wakeLock.toggle();
+  };
 
   const openWinModal = (preselectedWinner?: number, draft?: WinAnalyzerDraft | null) => {
     setWinModalState({ open: true, preselectedWinner, draft: draft ?? null });
@@ -230,6 +251,39 @@ export function App() {
               </div>
             )}
 
+            {/* In-Game Mode (Keep Screen On) Toggle */}
+            <button
+              type="button"
+              onClick={handleToggleWakeLock}
+              aria-pressed={wakeLock.enabled}
+              className={`inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 short-landscape:px-2 short-landscape:py-1 text-xs short-landscape:text-[11px] font-bold transition-all ${
+                wakeLock.enabled
+                  ? 'border-amber-400/60 bg-amber-500/20 text-amber-200 shadow-[0_0_12px_rgba(245,158,11,0.2)]'
+                  : 'border-white/12 bg-white/5 text-emerald-100/75 hover:bg-white/10'
+              }`}
+              title={
+                !wakeLock.supported
+                  ? 'Keep Screen On is not supported in this browser'
+                  : wakeLock.enabled
+                    ? wakeLock.active
+                      ? 'In-Game Mode ON — Screen stays awake (tap to turn off)'
+                      : 'In-Game Mode ON — Tap screen to activate wake lock'
+                    : 'In-Game Mode OFF — Keep screen awake while playing'
+              }
+            >
+              <Sun
+                className={`h-3.5 w-3.5 shrink-0 ${
+                  wakeLock.enabled ? 'text-amber-300' : 'text-emerald-200/70'
+                }`}
+              />
+              {wakeLock.enabled && (
+                <span className="h-1.5 w-1.5 rounded-full bg-amber-300 animate-pulse" />
+              )}
+              <span className="short-landscape:hidden">
+                {wakeLock.enabled ? 'In-Game' : 'Awake'}
+              </span>
+            </button>
+
             {/* Multi-Phone Room Sync Pill */}
             <button
               type="button"
@@ -300,6 +354,13 @@ export function App() {
           </div>
         </div>
       </header>
+
+      {/* Wake Lock Unsupported Notice */}
+      {wakeLockNotice && (
+        <div className="border-b border-amber-400/35 bg-amber-950/60 px-4 py-1.5 text-center text-xs font-semibold text-amber-100">
+          {wakeLockNotice}
+        </div>
+      )}
 
       {/* Game Finished Banner */}
       {game.isFinished && activeSection !== 'history' && (
@@ -515,6 +576,9 @@ export function App() {
           mySeatIndex={effectiveSeatIndex}
           myNickname={nickname}
           isSoloSeatMode={tableView === 'seat'}
+          keepAwakeEnabled={wakeLock.enabled}
+          keepAwakeActive={wakeLock.active}
+          keepAwakeSupported={wakeLock.supported}
           initialJoinCode={urlRoomCode}
           onHostRoom={hostRoom}
           onJoinRoom={joinRoom}
@@ -522,6 +586,7 @@ export function App() {
           onUpdateNickname={handleUpdateNickname}
           onRetryConnection={retryRoomConnection}
           onToggleSoloSeatMode={toggleSoloSeatView}
+          onToggleKeepAwake={handleToggleWakeLock}
           onSyncMyHandSeat={setSeatPlayerIndex}
           onLeaveRoom={handleLeaveRoom}
           onClose={() => setShowRoomModal(false)}

@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createMemoryRoomStore, createRoomRequestHandlers } from '../../api/_lib/roomStore';
 import { createNewGame, previewWin, recordWin, renamePlayer, toggleRiichi } from '../engine/gameState';
 import { RULE_PRESETS } from '../engine/rules';
+import { KEEP_AWAKE_STORAGE_KEY, WakeLockManager, type WakeLockSentinelLike } from '../hooks/useWakeLock';
 import {
   buildRoomJoinUrl,
   createGuestPeerId,
@@ -15,7 +17,7 @@ import {
   SyncFrameDecoder,
   type SyncMessage,
 } from '../sync/roomProtocol';
-import { buildPeerOptions, RoomSyncManager } from '../sync/roomTransport';
+import { buildPeerOptions, RoomSyncManager, type RoomSyncManagerOptions } from '../sync/roomTransport';
 
 class FakeEventTarget {
   private listeners = new Map<string, Set<(...args: unknown[]) => void>>();
@@ -154,10 +156,54 @@ vi.mock('peerjs', () => ({
 }));
 
 const activeManagers: RoomSyncManager[] = [];
-function createManager(): RoomSyncManager {
-  const mgr = new RoomSyncManager();
+function createManager(options?: RoomSyncManagerOptions): RoomSyncManager {
+  const mgr = new RoomSyncManager(options);
   activeManagers.push(mgr);
   return mgr;
+}
+
+function createMemoryStorage() {
+  const data = new Map<string, string>();
+  return {
+    data,
+    getItem(key: string) {
+      return data.has(key) ? data.get(key)! : null;
+    },
+    setItem(key: string, value: string) {
+      data.set(key, value);
+    },
+    removeItem(key: string) {
+      data.delete(key);
+    },
+  };
+}
+
+function createMockCloudFetch() {
+  const store = createMemoryRoomStore();
+  const handlers = createRoomRequestHandlers(store);
+  let requestCount = 0;
+  let forceNetworkFailure = false;
+
+  const fetchImpl: typeof fetch = async (input, init) => {
+    requestCount += 1;
+    if (forceNetworkFailure) {
+      throw new Error('Offline network error');
+    }
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+    const req = new Request(url, init);
+    const outcome = req.method === 'POST' ? await handlers.handlePost(req) : await handlers.handleGet(req);
+    return outcome.response;
+  };
+
+  return {
+    store,
+    handlers,
+    fetchImpl,
+    getRequestCount: () => requestCount,
+    setNetworkFailure: (fail: boolean) => {
+      forceNetworkFailure = fail;
+    },
+  };
 }
 
 const flushMicrotasks = async (turns = 10) => {
@@ -514,5 +560,396 @@ describe('RoomSyncManager Host/Guest Connection Reliability', () => {
     expect(latestHost.players[3].name).toBe('Mika★');
     expect(latestHost.players[1].name).toBe('South');
     expect(guest2States[guest2States.length - 1].players[3].name).toBe('Mika★');
+  });
+});
+
+describe('Cloud Room Sync API & Persistent Phone Sessions', () => {
+  it('supports create, cross-network join, lightweight since-polling, guest writes while host is away, and host promotion on explicit leave', async () => {
+    const cloud = createMockCloudFetch();
+    const base = createNewGame(['East', 'South', 'West', 'North']);
+
+    // Create room with host nickname
+    const createRes = await cloud.fetchImpl('https://riichi-taku.test/api/room', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        action: 'create',
+        preferredCode: 'C7M4',
+        peerId: 'host-1',
+        seatIndex: 0,
+        nickname: 'Alex',
+        state: base,
+      }),
+    });
+    expect(createRes.status).toBe(200);
+    const created = (await createRes.json()) as {
+      ok: boolean;
+      roomCode: string;
+      revision: number;
+      state: ReturnType<typeof createNewGame>;
+      peers: { peerId: string; role: string; label: string }[];
+    };
+    expect(created.ok).toBe(true);
+    expect(created.roomCode).toBe('C7M4');
+    expect(created.revision).toBe(1);
+    expect(created.state.players[0].name).toBe('Alex');
+
+    // Polling with matching since revision returns notModified without resending full state
+    const pollSameRes = await cloud.fetchImpl('https://riichi-taku.test/api/room?code=C7M4&since=1');
+    const pollSame = (await pollSameRes.json()) as { notModified: boolean; state?: unknown; peers: unknown[] };
+    expect(pollSame.notModified).toBe(true);
+    expect(pollSame.state).toBeUndefined();
+    expect(pollSame.peers).toHaveLength(1);
+
+    // Guest joins on a different network (e.g. 5G) with nickname "Mika"
+    const joinRes = await cloud.fetchImpl('https://riichi-taku.test/api/room', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        action: 'join',
+        code: 'C7M4',
+        peerId: 'guest-1',
+        seatIndex: 1,
+        nickname: 'Mika',
+      }),
+    });
+    const joined = (await joinRes.json()) as {
+      ok: boolean;
+      revision: number;
+      state: ReturnType<typeof createNewGame>;
+      peers: { peerId: string; label: string }[];
+    };
+    expect(joined.ok).toBe(true);
+    expect(joined.revision).toBe(2);
+    expect(joined.state.players[1].name).toBe('Mika');
+    expect(joined.peers).toHaveLength(2);
+
+    // Guest updates game state directly even if host phone is closed
+    const afterRiichi = toggleRiichi(joined.state, 1);
+    const updateRes = await cloud.fetchImpl('https://riichi-taku.test/api/room', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        action: 'update_state',
+        code: 'C7M4',
+        peerId: 'guest-1',
+        state: afterRiichi,
+      }),
+    });
+    const updated = (await updateRes.json()) as { ok: boolean; revision: number };
+    expect(updated.ok).toBe(true);
+    expect(updated.revision).toBe(3);
+
+    // Explicit host leave keeps room alive and promotes guest-1 to host
+    const leaveRes = await cloud.fetchImpl('https://riichi-taku.test/api/room', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'leave', code: 'C7M4', peerId: 'host-1' }),
+    });
+    const left = (await leaveRes.json()) as { ok: boolean; peers: { peerId: string; role: string }[] };
+    expect(left.ok).toBe(true);
+    expect(left.peers).toHaveLength(1);
+    expect(left.peers[0]).toMatchObject({ peerId: 'guest-1', role: 'host' });
+
+    // Nonexistent room returns 404 JSON cleanly
+    const missingRes = await cloud.fetchImpl('https://riichi-taku.test/api/room?code=ZZZZ');
+    expect(missingRes.status).toBe(404);
+  });
+
+  it('keeps players in room after closing their phone and silently restores latest state on reopen', async () => {
+    vi.useFakeTimers();
+    const cloud = createMockCloudFetch();
+    const hostStorage = createMemoryStorage();
+    const guestStorage = createMemoryStorage();
+
+    const host = createManager({
+      enableCloud: true,
+      cloudApiUrl: 'https://riichi-taku.test/api/room',
+      fetchImpl: cloud.fetchImpl,
+      storage: hostStorage,
+    });
+    const guest = createManager({
+      enableCloud: true,
+      cloudApiUrl: 'https://riichi-taku.test/api/room',
+      fetchImpl: cloud.fetchImpl,
+      storage: guestStorage,
+    });
+
+    const base = createNewGame(['East', 'South', 'West', 'North']);
+    const code = await host.hostRoom(base, { preferredCode: 'W8P5', seatIndex: 0, nickname: 'Alex' });
+    expect(code).toBe('W8P5');
+    expect(host.getSnapshot().transportKind).toBe('cloud');
+    expect(host.getSnapshot().status).toBe('hosting');
+
+    await guest.joinRoom('W8P5', { seatIndex: 1, nickname: 'Mika' });
+    expect(guest.getSnapshot().transportKind).toBe('cloud');
+    expect(guest.getSnapshot().status).toBe('connected');
+
+    const savedGuestPeerId = guest.getSavedSession()?.peerId;
+    expect(savedGuestPeerId).toBeTruthy();
+
+    // Simulate Guest closing Safari / locking phone completely (without tapping Leave Room)
+    // and Host playing a round while Guest's phone is asleep!
+    const hostUpdated = toggleRiichi(
+      renamePlayer(renamePlayer(base, 0, 'Alex'), 1, 'Mika'),
+      0
+    );
+    host.publishState(hostUpdated);
+    await flushMicrotasks();
+
+    // Guest reopens the site in a brand-new RoomSyncManager instance sharing the same localStorage
+    const restoredGuest = createManager({
+      enableCloud: true,
+      cloudApiUrl: 'https://riichi-taku.test/api/room',
+      fetchImpl: cloud.fetchImpl,
+      storage: guestStorage,
+    });
+    const restoredStates: ReturnType<typeof createNewGame>[] = [];
+    restoredGuest.subscribe((s) => restoredStates.push(s));
+
+    const didRestore = await restoredGuest.restoreSession();
+    expect(didRestore).toBe(true);
+    expect(restoredGuest.getSnapshot().status).toBe('connected');
+    expect(restoredGuest.getSnapshot().roomCode).toBe('W8P5');
+    expect(restoredGuest.getSnapshot().localPeerId).toBe(savedGuestPeerId);
+    expect(restoredGuest.getSnapshot().peers).toHaveLength(2); // Zero duplicate peers!
+    expect(restoredStates[restoredStates.length - 1].players[0].isRiichi).toBe(true);
+
+    // Restored guest makes a move -> host picks it up on next poll cycle cleanly
+    const hostStates: ReturnType<typeof createNewGame>[] = [];
+    host.subscribe((s) => hostStates.push(s));
+    const afterGuestRiichi = toggleRiichi(restoredStates[restoredStates.length - 1], 1);
+    restoredGuest.publishState(afterGuestRiichi);
+    await flushMicrotasks();
+
+    await vi.advanceTimersByTimeAsync(2000);
+    await flushMicrotasks();
+    expect(hostStates[hostStates.length - 1].players[1].isRiichi).toBe(true);
+
+    // Explicit leave clears saved session cleanly
+    restoredGuest.leaveRoom();
+    expect(restoredGuest.getSavedSession()).toBeNull();
+  });
+
+  it('stays calm on transient 1–2 poll failures and recovers automatically without flashing error', async () => {
+    vi.useFakeTimers();
+    const cloud = createMockCloudFetch();
+    const hostStorage = createMemoryStorage();
+    const host = createManager({
+      enableCloud: true,
+      cloudApiUrl: 'https://riichi-taku.test/api/room',
+      fetchImpl: cloud.fetchImpl,
+      storage: hostStorage,
+    });
+
+    await host.hostRoom(createNewGame(['A', 'B', 'C', 'D']), { preferredCode: 'Q3V7', seatIndex: 0 });
+    expect(host.getSnapshot().status).toBe('hosting');
+
+    // Brief network blip (1 failed poll) -> status stays 'hosting' (no scary error!)
+    cloud.setNetworkFailure(true);
+    await vi.advanceTimersByTimeAsync(2000);
+    await flushMicrotasks();
+    expect(host.getSnapshot().status).toBe('hosting');
+    expect(host.getSnapshot().errorMessage).toBeNull();
+
+    // Sustained outage (3 total failed polls) -> gentle 'connecting' retry state, still no red error
+    await vi.advanceTimersByTimeAsync(3600);
+    await flushMicrotasks();
+    await vi.advanceTimersByTimeAsync(3600);
+    await flushMicrotasks();
+    expect(host.getSnapshot().status).toBe('connecting');
+    expect(host.getSnapshot().errorMessage).toBeNull();
+
+    // Network returns -> automatically restores to 'hosting'
+    cloud.setNetworkFailure(false);
+    await vi.advanceTimersByTimeAsync(3600);
+    await flushMicrotasks();
+    expect(host.getSnapshot().status).toBe('hosting');
+  });
+
+  it('falls back gracefully to WebRTC when /api/room returns non-JSON HTML (local Vite dev)', async () => {
+    const htmlFetch: typeof fetch = async () =>
+      new Response('<!doctype html><html></html>', {
+        status: 200,
+        headers: { 'Content-Type': 'text/html' },
+      });
+
+    const host = createManager({
+      enableCloud: true,
+      cloudApiUrl: 'https://local.test/api/room',
+      fetchImpl: htmlFetch,
+      storage: createMemoryStorage(),
+    });
+
+    await host.hostRoom(createNewGame(['A', 'B', 'C', 'D']), { preferredCode: 'L4N8', seatIndex: 0 });
+    await flushMicrotasks();
+
+    expect(host.getSnapshot().transportKind).toBe('webrtc');
+    expect(host.getSnapshot().status).toBe('hosting');
+  });
+});
+
+describe('In-Game Mode Screen Wake Lock Manager', () => {
+  function createFakeWakeEnv(options: { failFirstAcquire?: boolean; supported?: boolean } = {}) {
+    const storage = createMemoryStorage();
+    const docListeners = new Map<string, Set<() => void>>();
+    const winListeners = new Map<string, Set<() => void>>();
+    let visibilityState: DocumentVisibilityState = 'visible';
+    let requestCalls = 0;
+    let releaseCalls = 0;
+    let currentReleaseCbs: (() => void)[] = [];
+
+    const doc = {
+      get visibilityState() {
+        return visibilityState;
+      },
+      addEventListener(type: string, fn: () => void) {
+        let set = docListeners.get(type);
+        if (!set) {
+          set = new Set();
+          docListeners.set(type, set);
+        }
+        set.add(fn);
+      },
+      removeEventListener(type: string, fn: () => void) {
+        docListeners.get(type)?.delete(fn);
+      },
+    };
+
+    const win = {
+      addEventListener(type: string, fn: () => void) {
+        let set = winListeners.get(type);
+        if (!set) {
+          set = new Set();
+          winListeners.set(type, set);
+        }
+        set.add(fn);
+      },
+      removeEventListener(type: string, fn: () => void) {
+        winListeners.get(type)?.delete(fn);
+      },
+    };
+
+    const nav =
+      options.supported === false
+        ? {}
+        : {
+            wakeLock: {
+              async request(_type: 'screen'): Promise<WakeLockSentinelLike> {
+                requestCalls += 1;
+                if (options.failFirstAcquire && requestCalls === 1) {
+                  throw new Error('NotAllowedError');
+                }
+                let released = false;
+                const cbs: (() => void)[] = [];
+                currentReleaseCbs = cbs;
+                return {
+                  get released() {
+                    return released;
+                  },
+                  async release() {
+                    if (released) return;
+                    released = true;
+                    releaseCalls += 1;
+                    for (const cb of [...cbs]) cb();
+                  },
+                  addEventListener(_type: 'release', listener: () => void) {
+                    cbs.push(listener);
+                  },
+                  removeEventListener(_type: 'release', listener: () => void) {
+                    const idx = cbs.indexOf(listener);
+                    if (idx >= 0) cbs.splice(idx, 1);
+                  },
+                };
+              },
+            },
+          };
+
+    return {
+      storage,
+      doc,
+      win,
+      nav,
+      getRequestCalls: () => requestCalls,
+      getReleaseCalls: () => releaseCalls,
+      setVisibility(next: DocumentVisibilityState) {
+        visibilityState = next;
+        for (const fn of docListeners.get('visibilitychange') ?? []) fn();
+      },
+      simulateOsRelease() {
+        for (const cb of [...currentReleaseCbs]) cb();
+      },
+      triggerPointerDown() {
+        for (const fn of winListeners.get('pointerdown') ?? []) fn();
+      },
+    };
+  }
+
+  it('acquires, persists, auto-reacquires after phone lock/unlock, and cleanly releases', async () => {
+    const env = createFakeWakeEnv();
+    const mgr = new WakeLockManager({
+      navigator: env.nav,
+      document: env.doc as unknown as Document,
+      window: env.win as unknown as Window,
+      storage: env.storage,
+    });
+
+    expect(mgr.getState()).toMatchObject({ enabled: false, active: false, supported: true });
+
+    mgr.toggle();
+    await flushMicrotasks();
+    expect(mgr.getState()).toMatchObject({ enabled: true, active: true });
+    expect(env.storage.getItem(KEEP_AWAKE_STORAGE_KEY)).toBe('1');
+    expect(env.getRequestCalls()).toBe(1);
+
+    // Phone locks -> browser hides tab and releases sentinel
+    env.setVisibility('hidden');
+    env.simulateOsRelease();
+    expect(mgr.getState()).toMatchObject({ enabled: true, active: false });
+
+    // User unlocks phone -> visibility returns to 'visible' -> automatically re-acquires!
+    env.setVisibility('visible');
+    await flushMicrotasks();
+    expect(env.getRequestCalls()).toBe(2);
+    expect(mgr.getState()).toMatchObject({ enabled: true, active: true });
+
+    // User turns off In-Game Mode -> releases cleanly and persists '0'
+    mgr.toggle();
+    await flushMicrotasks();
+    expect(mgr.getState()).toMatchObject({ enabled: false, active: false });
+    expect(env.storage.getItem(KEEP_AWAKE_STORAGE_KEY)).toBe('0');
+    expect(env.getReleaseCalls()).toBe(1);
+    mgr.destroy();
+  });
+
+  it('retries wake lock on first pointer gesture if cold-start restore was blocked by browser policy', async () => {
+    const env = createFakeWakeEnv({ failFirstAcquire: true });
+    env.storage.setItem(KEEP_AWAKE_STORAGE_KEY, '1');
+
+    const mgr = new WakeLockManager({
+      navigator: env.nav,
+      document: env.doc as unknown as Document,
+      window: env.win as unknown as Window,
+      storage: env.storage,
+    });
+    await flushMicrotasks();
+    expect(mgr.getState()).toMatchObject({ enabled: true, active: false, waitingForGesture: true });
+
+    env.triggerPointerDown();
+    await flushMicrotasks();
+    expect(mgr.getState()).toMatchObject({ enabled: true, active: true, waitingForGesture: false });
+    mgr.destroy();
+  });
+
+  it('reports unsupported cleanly when navigator.wakeLock is unavailable', () => {
+    const env = createFakeWakeEnv({ supported: false });
+    const mgr = new WakeLockManager({
+      navigator: env.nav,
+      document: env.doc as unknown as Document,
+      window: env.win as unknown as Window,
+      storage: env.storage,
+    });
+    expect(mgr.getState().supported).toBe(false);
+    mgr.destroy();
   });
 });

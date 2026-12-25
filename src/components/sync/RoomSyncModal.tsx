@@ -10,6 +10,7 @@ import {
   RefreshCw,
   ShieldCheck,
   Smartphone,
+  Sun,
   User,
   Users,
   Wifi,
@@ -26,6 +27,9 @@ interface RoomSyncModalProps {
   mySeatIndex: number;
   myNickname: string;
   isSoloSeatMode: boolean;
+  keepAwakeEnabled: boolean;
+  keepAwakeActive: boolean;
+  keepAwakeSupported: boolean;
   initialJoinCode?: string | null;
   onHostRoom: (seatIndex: number | null, nickname?: string) => Promise<string>;
   onJoinRoom: (roomCode: string, seatIndex: number | null, nickname?: string) => Promise<void>;
@@ -33,6 +37,7 @@ interface RoomSyncModalProps {
   onUpdateNickname: (nickname: string) => void;
   onRetryConnection: () => void;
   onToggleSoloSeatMode: () => void;
+  onToggleKeepAwake: () => void;
   onSyncMyHandSeat: (seatIndex: number) => void;
   onLeaveRoom: () => void;
   onClose: () => void;
@@ -70,6 +75,9 @@ export const RoomSyncModal: React.FC<RoomSyncModalProps> = ({
   mySeatIndex,
   myNickname,
   isSoloSeatMode,
+  keepAwakeEnabled,
+  keepAwakeActive,
+  keepAwakeSupported,
   initialJoinCode,
   onHostRoom,
   onJoinRoom,
@@ -77,6 +85,7 @@ export const RoomSyncModal: React.FC<RoomSyncModalProps> = ({
   onUpdateNickname,
   onRetryConnection,
   onToggleSoloSeatMode,
+  onToggleKeepAwake,
   onSyncMyHandSeat,
   onLeaveRoom,
   onClose,
@@ -239,8 +248,8 @@ export const RoomSyncModal: React.FC<RoomSyncModalProps> = ({
         Host a New Synced Table
       </div>
       <p className="text-xs text-emerald-200/65">
-        Generates a 4-character Room Code and scannable QR code for the other 3 players to join
-        your current match immediately.
+        Generates a 4-character Room Code and scannable QR code. Works across any Wi-Fi or 4G/5G
+        network and stays connected even when players lock or close their phones.
       </p>
       <button
         type="button"
@@ -477,11 +486,11 @@ export const RoomSyncModal: React.FC<RoomSyncModalProps> = ({
                         <>
                           Other players scan this QR code with their phone camera to join room{' '}
                           <strong className="font-mono text-[#f3c969]">{roomStatus.roomCode}</strong>.
-                          {roomStatus.role === 'host' && (
-                            <span className="mt-1 block text-[10px] text-emerald-200/55">
-                              Keep this tab awake while players join. Same Wi-Fi gives the most reliable connection.
-                            </span>
-                          )}
+                          <span className="mt-1 block text-[10px] text-emerald-200/60">
+                            {roomStatus.transportKind === 'cloud'
+                              ? 'Works across any Wi-Fi or 4G/5G network. Players stay connected even if they lock or close their phone.'
+                              : 'Local peer fallback active. Players can join with the code or QR link.'}
+                          </span>
                         </>
                       )}
                     </p>
@@ -548,6 +557,34 @@ export const RoomSyncModal: React.FC<RoomSyncModalProps> = ({
                         }`}
                       >
                         {isSoloSeatMode ? 'On • My Seat' : 'Switch to My Seat'}
+                      </button>
+                    </div>
+
+                    {/* In-Game Mode (Keep Screen On) Toggle */}
+                    <div className="flex items-center justify-between gap-3 rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2.5">
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5 text-xs font-bold text-[#f7f3e8]">
+                          <Sun className="h-3.5 w-3.5 text-amber-300" />
+                          <span>In-Game Mode (Keep Screen On)</span>
+                        </div>
+                        <div className="text-[11px] text-emerald-200/60">
+                          {keepAwakeSupported
+                            ? keepAwakeEnabled && keepAwakeActive
+                              ? 'Active — your phone screen will stay awake during the match.'
+                              : 'Prevents your phone screen from dimming or auto-locking while playing.'
+                            : 'Not supported in this browser. Open in Safari or Chrome over HTTPS.'}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={onToggleKeepAwake}
+                        className={`shrink-0 rounded-xl border px-3 py-1.5 text-xs font-extrabold transition-all ${
+                          keepAwakeEnabled
+                            ? 'border-amber-400 bg-amber-400 text-[#091c15]'
+                            : 'border-white/15 bg-white/5 text-emerald-100 hover:bg-white/10'
+                        }`}
+                      >
+                        {keepAwakeEnabled ? 'On • Awake' : 'Turn On'}
                       </button>
                     </div>
                   </div>
