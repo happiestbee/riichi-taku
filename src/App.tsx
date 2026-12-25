@@ -153,52 +153,88 @@ export function App() {
     }
   };
 
+  const tableViewOptions: {
+    id: TableViewMode;
+    label: string;
+    shortLabel: string;
+    icon: React.ComponentType<{ className?: string }>;
+  }[] = [
+    { id: 'compass', label: 'Compass', shortLabel: 'Compass', icon: Compass },
+    { id: 'portrait', label: 'All Players', shortLabel: 'All', icon: LayoutList },
+    { id: 'seat', label: 'My Seat', shortLabel: 'My Seat', icon: User },
+  ];
+
   return (
-    <div className="flex min-h-screen flex-col">
-      {/* Top App Bar */}
+    <div className="flex min-h-[100dvh] flex-col">
+      {/* Top App Bar — ultra-slim in horizontal phone mode so all table info fits on screen */}
       <header className="sticky top-0 z-30 border-b border-[#d4a84b]/20 bg-[#081913]/92 backdrop-blur-md">
-        <div className="mx-auto flex max-w-6xl items-center justify-between gap-2 px-3 py-2.5 sm:px-5">
+        <div className="safe-x mx-auto flex max-w-6xl items-center justify-between gap-2 py-2 sm:px-5 short-landscape:py-1">
           {/* Brand */}
-          <div className="flex items-center gap-2.5">
-            <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-gradient-to-br from-[#e7c167] to-[#b58328] font-jp text-lg font-black text-[#091c15] shadow">
+          <div className="flex items-center gap-2">
+            <div className="flex h-7 w-7 sm:h-8 sm:w-8 short-landscape:h-6 short-landscape:w-6 items-center justify-center rounded-lg sm:rounded-xl bg-gradient-to-br from-[#e7c167] to-[#b58328] font-jp text-base sm:text-lg short-landscape:text-sm font-black text-[#091c15] shadow">
               卓
             </div>
             <div className="leading-tight">
-              <div className="text-sm font-extrabold tracking-tight text-[#f7f3e8]">
+              <div className="text-sm short-landscape:text-xs font-extrabold tracking-tight text-[#f7f3e8]">
                 Riichi Taku
               </div>
-              <div className="hidden text-[10px] font-medium text-emerald-200/55 sm:block">
-                Physical Mahjong Companion
+              <div className="hidden text-[10px] font-medium text-emerald-200/50 lg:block short-landscape:hidden">
+                Mahjong Companion
               </div>
             </div>
           </div>
 
-          {/* Desktop Center Nav */}
-          <nav className="hidden items-center gap-1 rounded-xl border border-white/10 bg-white/[0.03] p-1 md:flex">
+          {/* Primary Nav (Desktop + Horizontal Phones — eliminates bottom bar in landscape!) */}
+          <nav className="hidden items-center gap-0.5 rounded-xl border border-white/10 bg-white/[0.03] p-0.5 md:flex short-landscape:flex">
             {navItems.map(({ id, label, icon: Icon }) => (
               <button
                 key={id}
                 type="button"
                 onClick={() => setActiveSection(id)}
-                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition-all ${
+                className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 short-landscape:px-2 short-landscape:py-1 text-xs short-landscape:text-[11px] font-bold transition-all ${
                   activeSection === id
                     ? 'bg-[#194434] text-[#f7d98b] ring-1 ring-[#d4a84b]/50'
                     : 'text-emerald-200/70 hover:bg-white/5 hover:text-white'
                 }`}
               >
                 <Icon className="h-3.5 w-3.5" />
-                {label}
+                <span className="hidden sm:inline">{label}</span>
               </button>
             ))}
           </nav>
 
           {/* Right Controls */}
           <div className="flex items-center gap-1.5">
+            {/* Inline 3-way Table View Switcher on Desktop & Horizontal Phones (single source of truth) */}
+            {activeSection === 'table' && (
+              <div className="hidden items-center gap-0.5 rounded-xl border border-[#d4a84b]/25 bg-[#0c241b] p-0.5 md:flex short-landscape:flex">
+                {tableViewOptions.map(({ id, shortLabel, icon: Icon }) => {
+                  const active = tableView === id;
+                  return (
+                    <button
+                      key={id}
+                      type="button"
+                      onClick={() => setTableView(id)}
+                      className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-bold transition-all ${
+                        active
+                          ? 'bg-[#d4a84b] text-[#091c15] shadow-sm'
+                          : 'text-emerald-200/70 hover:text-white'
+                      }`}
+                      title={`Switch table view to ${shortLabel}`}
+                    >
+                      <Icon className="h-3 w-3 shrink-0" />
+                      <span className="hidden lg:inline short-landscape:inline">{shortLabel}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
             {/* Multi-Phone Room Sync Pill */}
             <button
               type="button"
               onClick={() => setShowRoomModal(true)}
-              className={`inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-xs font-bold transition-all ${
+              className={`inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 short-landscape:px-2 short-landscape:py-1 text-xs short-landscape:text-[11px] font-bold transition-all ${
                 isRoomSynced
                   ? isRoomError
                     ? 'border-rose-400/60 bg-rose-500/20 text-rose-200'
@@ -236,48 +272,30 @@ export function App() {
               ) : (
                 <>
                   <Wifi className="h-3.5 w-3.5 text-emerald-300" />
-                  <span className="hidden sm:inline">Room Sync</span>
+                  <span className="hidden sm:inline short-landscape:hidden">Room Sync</span>
                 </>
               )}
             </button>
-
-            {activeSection === 'table' && (
-              <button
-                type="button"
-                onClick={toggleSoloSeatView}
-                className={`inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-xs font-bold transition-all ${
-                  tableView === 'seat'
-                    ? 'border-[#d4a84b] bg-[#d4a84b] text-[#091c15] shadow'
-                    : 'border-[#d4a84b]/35 bg-[#d4a84b]/12 text-[#f3c969] hover:bg-[#d4a84b]/22'
-                }`}
-                title="Toggle My Seat solo display mode (just your own score & wind)"
-              >
-                <User className="h-3.5 w-3.5" />
-                <span className="hidden sm:inline">
-                  {tableView === 'seat' ? 'All Seats' : 'My Seat'}
-                </span>
-              </button>
-            )}
 
             <button
               type="button"
               onClick={onUndo}
               disabled={game.undoStack.length === 0}
-              className="inline-flex items-center gap-1 rounded-xl border border-white/12 bg-white/5 px-2.5 py-1.5 text-xs font-bold text-emerald-100/85 hover:bg-white/10 disabled:opacity-30"
+              className="inline-flex items-center gap-1 rounded-xl border border-white/12 bg-white/5 px-2 py-1.5 short-landscape:py-1 text-xs font-bold text-emerald-100/85 hover:bg-white/10 disabled:opacity-30"
               title="Undo last round event"
             >
               <Undo2 className="h-3.5 w-3.5" />
-              <span className="hidden lg:inline">Undo</span>
+              <span className="hidden xl:inline">Undo</span>
             </button>
 
             <button
               type="button"
               onClick={() => setShowNewGame(true)}
-              className="inline-flex items-center gap-1 rounded-xl border border-white/12 bg-white/5 px-2.5 py-1.5 text-xs font-bold text-emerald-100/85 hover:bg-white/10"
+              className="inline-flex items-center gap-1 rounded-xl border border-white/12 bg-white/5 px-2 py-1.5 short-landscape:py-1 text-xs font-bold text-emerald-100/85 hover:bg-white/10"
               title="Start new game or change rules"
             >
               <PlusCircle className="h-3.5 w-3.5 text-[#f3c969]" />
-              <span className="hidden lg:inline">New</span>
+              <span className="hidden xl:inline">New</span>
             </button>
           </div>
         </div>
@@ -285,46 +303,40 @@ export function App() {
 
       {/* Game Finished Banner */}
       {game.isFinished && activeSection !== 'history' && (
-        <div className="border-b border-[#d4a84b]/40 bg-gradient-to-r from-[#2c210e] via-[#1c3224] to-[#2c210e] px-4 py-2.5">
-          <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-2 text-xs sm:text-sm">
+        <div className="border-b border-[#d4a84b]/40 bg-gradient-to-r from-[#2c210e] via-[#1c3224] to-[#2c210e] px-4 py-1.5">
+          <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-2 text-xs">
             <div className="flex items-center gap-2 font-bold text-[#f7d98b]">
-              <Trophy className="h-4 w-4 shrink-0" />
+              <Trophy className="h-3.5 w-3.5 shrink-0" />
               <span>Match Complete: {game.finishReason}</span>
             </div>
             <button
               type="button"
               onClick={() => setActiveSection('history')}
-              className="rounded-lg bg-[#d4a84b] px-3 py-1 text-xs font-extrabold text-[#091c15] hover:bg-[#e1ba62]"
+              className="rounded-lg bg-[#d4a84b] px-2.5 py-1 text-xs font-extrabold text-[#091c15] hover:bg-[#e1ba62]"
             >
-              View Final Standings →
+              Final Standings →
             </button>
           </div>
         </div>
       )}
 
       {/* Main Content Area */}
-      <main className="mx-auto flex w-full max-w-6xl flex-1 flex-col p-3 pb-20 sm:p-5 md:pb-6">
+      <main className="safe-x mx-auto flex w-full max-w-6xl flex-1 flex-col py-2.5 pb-20 sm:p-4 md:pb-5 short-landscape:py-1.5 short-landscape:pb-1.5">
         {activeSection === 'table' && (
-          <div className="flex flex-1 flex-col gap-3">
-            {/* 3-Mode Table Display Switcher: Compass | All Players | My Seat */}
-            <div className="mx-auto flex w-full max-w-xl items-center justify-center">
-              <div className="grid w-full grid-cols-3 gap-1 rounded-2xl border border-white/10 bg-[#081913]/90 p-1">
-                {(
-                  [
-                    { id: 'compass', label: 'Compass', icon: Compass },
-                    { id: 'portrait', label: 'All Players', icon: LayoutList },
-                    { id: 'seat', label: 'My Seat Only', icon: User },
-                  ] as { id: TableViewMode; label: string; icon: React.ComponentType<{ className?: string }> }[]
-                ).map(({ id, label, icon: Icon }) => {
+          <div className="flex flex-1 flex-col gap-2.5 short-landscape:gap-0">
+            {/* Compact 3-Mode Table View Switcher (shown only on portrait mobile; header hosts it on landscape/desktop) */}
+            <div className="mx-auto flex w-full max-w-md items-center justify-center md:hidden short-landscape:hidden">
+              <div className="grid w-full grid-cols-3 gap-1 rounded-xl border border-white/10 bg-[#081913]/90 p-1">
+                {tableViewOptions.map(({ id, label, icon: Icon }) => {
                   const active = tableView === id;
                   return (
                     <button
                       key={id}
                       type="button"
                       onClick={() => setTableView(id)}
-                      className={`inline-flex items-center justify-center gap-1.5 rounded-xl py-1.5 px-2 text-xs font-bold transition-all ${
+                      className={`inline-flex items-center justify-center gap-1.5 rounded-lg py-1.5 px-2 text-xs font-bold transition-all ${
                         active
-                          ? 'bg-[#194434] text-[#f7d98b] ring-1 ring-[#d4a84b]/55 shadow'
+                          ? 'bg-[#194434] text-[#f7d98b] ring-1 ring-[#d4a84b]/55 shadow-sm'
                           : 'text-emerald-200/65 hover:bg-white/5 hover:text-white'
                       }`}
                     >
@@ -412,8 +424,8 @@ export function App() {
         {activeSection === 'reference' && <YakuReferenceView rules={game.rules} />}
       </main>
 
-      {/* Mobile Bottom Navigation */}
-      <nav className="fixed inset-x-0 bottom-0 z-30 border-t border-[#d4a84b]/20 bg-[#081913]/95 px-2 py-1.5 backdrop-blur-md md:hidden">
+      {/* Mobile Portrait Bottom Navigation (hidden on desktop and horizontal phones) */}
+      <nav className="fixed inset-x-0 bottom-0 z-30 border-t border-[#d4a84b]/20 bg-[#081913]/95 px-2 py-1.5 backdrop-blur-md md:hidden short-landscape:hidden">
         <div className="grid grid-cols-4 gap-1">
           {navItems.map(({ id, label, icon: Icon }) => {
             const active = activeSection === id;

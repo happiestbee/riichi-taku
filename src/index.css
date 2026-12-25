@@ -1,5 +1,7 @@
 @import "tailwindcss";
 
+@custom-variant short-landscape (@media (orientation: landscape) and (max-height: 560px));
+
 @layer base {
   :root {
     color-scheme: dark;
@@ -42,6 +44,12 @@
 
 .font-jp {
   font-family: "Hiragino Mincho ProN", "Yu Mincho", "Noto Serif JP", Georgia, serif;
+}
+
+/* Safe-area horizontal padding for notched phones held in landscape */
+.safe-x {
+  padding-left: max(0.75rem, env(safe-area-inset-left));
+  padding-right: max(0.75rem, env(safe-area-inset-right));
 }
 
 /* Custom slim scrollbar */
